@@ -1,5 +1,5 @@
 // 離線快取：先嘗試網路（拿到最新版），失敗時用快取
-const CACHE = 'voice-notes-v1';
+const CACHE = 'voice-notes-v2';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {

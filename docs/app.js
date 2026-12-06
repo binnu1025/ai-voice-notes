@@ -4,6 +4,12 @@
 const EXPENSE_CATS = ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'];
 const INCOME_CATS = ['薪水', '獎金', '其他收入'];
 const PAYMENTS = ['現金', '信用卡', '行動支付'];
+const CAT_COLORS = {
+  '餐飲': '#b5653d', '交通': '#6f6d4a', '購物': '#c9a26b', '娛樂': '#8a5a44', '居家': '#9a8f7f', '醫療': '#5f7a4f', '其他': '#cbbfae',
+  '薪水': '#5f7a4f', '獎金': '#7f9a6a', '其他收入': '#a8b892'
+};
+const catColor = c => CAT_COLORS[c] || '#cbbfae';
+const icon = (id, cls) => '<svg' + (cls ? ' class="' + cls + '"' : '') + '><use href="#i-' + id + '"/></svg>';
 
 const $ = s => document.querySelector(s);
 const LS = {
@@ -116,7 +122,7 @@ function showView(v) {
   currentView = v;
   document.querySelectorAll('.view').forEach(el => el.classList.toggle('active', el.id === 'view-' + v));
   document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.view === v));
-  $('#title').textContent = { home: '語音記事', ledger: '記帳', cal: '行事曆', settings: '設定' }[v];
+  $('#title').textContent = { home: '語音記事', ledger: '收支總覽', cal: '行事曆', settings: '設定' }[v];
   if (v === 'ledger') loadLedger();
   if (v === 'cal') loadCalendar();
   if (v === 'settings') fillSettings();
@@ -130,7 +136,7 @@ let rec = null, listening = false;
 function setListening(on, hint) {
   listening = on;
   $('#micBtn').classList.toggle('listening', on);
-  $('#micHint').textContent = hint || (on ? '聆聽中…說完會自動停止，再點一下也可以結束' : '點一下開始說話');
+  $('#micHint').textContent = hint || (on ? '聆聽中…說完會自動停止' : '點麥克風開始說話');
 }
 
 function startMic() {
@@ -224,7 +230,7 @@ function renderDrafts() {
   box.innerHTML =
     (heardText ? '<p class="heard">聽到：「' + esc(heardText) + '」</p>' : '') +
     drafts.map((it, i) => '<div class="card">' +
-      '<div class="card-title"><span>' + (it.type === 'expense' ? '💰 記帳' : '📅 行程') + '</span>' +
+      '<div class="card-title"><span class="kind">' + (it.type === 'expense' ? icon('wallet') + '記帳' : icon('cal') + '行程') + '</span>' +
       '<span><button class="btn small" data-switch="' + i + '">改成' + (it.type === 'expense' ? '行程' : '記帳') + '</button> ' +
       '<button class="btn small danger" data-drop="' + i + '">移除</button></span></div>' +
       (it.type === 'expense' ? expenseFields(it, 'd' + i) : eventFields(it, 'd' + i)) +
@@ -307,6 +313,7 @@ async function loadHome() {
     const out = list.filter(e => e.kind === '支出');
     $('#todaySpent').textContent = money(out.filter(e => e.date === t).reduce((s, e) => s + e.amount, 0));
     $('#monthSpent').textContent = money(out.reduce((s, e) => s + e.amount, 0));
+    $('#monthIncome').textContent = money(list.filter(e => e.kind === '收入').reduce((s, e) => s + e.amount, 0));
     const evs = await api('events', { start: t, end: addDays(t, 1) });
     renderEventList($('#todayEvents'), evs, '今天沒有行程');
   } catch (e) {
@@ -314,17 +321,14 @@ async function loadHome() {
   }
 }
 
-function eventTime(ev) {
-  if (ev.allDay) return '整天';
-  return ev.start.slice(11) + ' – ' + ev.end.slice(11);
-}
-
 function renderEventList(ul, evs, emptyText) {
   if (!evs.length) { ul.innerHTML = '<li class="empty">' + emptyText + '</li>'; return; }
   evs.sort((a, b) => (b.allDay - a.allDay) || a.start.localeCompare(b.start));
-  ul.innerHTML = evs.map(ev => '<li><div class="main"><div>' + esc(ev.title) + '</div>' +
-    '<div class="sub">' + eventTime(ev) + (ev.location ? '｜' + esc(ev.location) : '') + '</div></div>' +
-    (ev.fromApp ? '<span class="tag">🎤</span><button class="btn small danger" data-del-ev="' + esc(ev.id) + '">刪除</button>' : '') +
+  ul.innerHTML = evs.map(ev => '<li>' +
+    '<div class="time-box">' + (ev.allDay ? '<b>整天</b>' : '<b>' + ev.start.slice(11) + '</b><span>' + ev.end.slice(11) + '</span>') + '</div>' +
+    '<div class="main"><div class="t">' + esc(ev.title) + '</div>' +
+    (ev.location ? '<div class="sub">' + esc(ev.location) + '</div>' : '') + '</div>' +
+    (ev.fromApp ? '<span class="tag">語音</span><button class="btn small danger" data-del-ev="' + esc(ev.id) + '">刪除</button>' : '') +
     '</li>').join('');
 }
 
@@ -357,13 +361,17 @@ function renderLedger() {
   $('#mExpense').textContent = money(sumOut);
   $('#mIncome').textContent = money(sumIn);
   $('#mBalance').textContent = money(sumIn - sumOut);
+  $('#mBalance').className = sumIn - sumOut < 0 ? 'neg' : '';
+  $('#mCount').textContent = ledgerData.length;
 
   const byCat = {};
   out.forEach(e => { byCat[e.category] = (byCat[e.category] || 0) + e.amount; });
   const cats = Object.keys(byCat).sort((a, b) => byCat[b] - byCat[a]);
-  $('#catBars').innerHTML = cats.map(c => '<div class="bar"><span>' + esc(c) + '</span>' +
-    '<div class="track"><div class="fill" style="width:' + (byCat[c] / sumOut * 100).toFixed(1) + '%"></div></div>' +
-    '<span class="v">' + money(byCat[c]) + '</span></div>').join('');
+  renderDonut(cats.map(c => ({ v: byCat[c], color: catColor(c) })));
+  $('#catLegend').innerHTML = cats.length
+    ? cats.map(c => '<li><i style="background:' + catColor(c) + '"></i><span class="n">' + esc(c) + '</span>' +
+        '<span class="p">' + Math.round(byCat[c] / sumOut * 100) + '%</span></li>').join('')
+    : '<li class="p">本月尚無支出</li>';
 
   if (!ledgerData.length) { $('#ledgerList').innerHTML = '<p class="empty">這個月還沒有記帳</p>'; return; }
   let html = '', last = '';
@@ -375,12 +383,26 @@ function renderLedger() {
         '<button class="btn small" data-ledger-cancel>取消</button>' +
         '<button class="btn small primary" data-ledger-save>儲存</button></div></div>';
     } else {
-      html += '<div class="row" data-edit="' + esc(e.id) + '"><div class="main"><div>' + esc(e.note || e.category) + '</div>' +
-        '<div class="sub">' + esc(e.category) + '｜' + esc(e.payment) + '</div></div>' +
+      html += '<div class="row" data-edit="' + esc(e.id) + '">' +
+        '<span class="ico" style="background:' + catColor(e.category) + '">' + esc(String(e.category).slice(0, 1)) + '</span>' +
+        '<div class="main"><div class="t">' + esc(e.note || e.category) + '</div>' +
+        '<div class="sub">' + esc(e.category) + ' · ' + esc(e.payment) + '</div></div>' +
         '<span class="' + (e.kind === '收入' ? 'amt-in">+' : 'amt-out">-') + money(e.amount) + '</span></div>';
     }
   });
   $('#ledgerList').innerHTML = html;
+}
+
+function renderDonut(parts) {
+  const R = 48, C = 2 * Math.PI * R, total = parts.reduce((s, p) => s + p.v, 0);
+  let off = 0, html = '<circle cx="60" cy="60" r="' + R + '" stroke="#efe9e1" stroke-width="14"/>';
+  parts.forEach(p => {
+    const len = p.v / total * C;
+    html += '<circle cx="60" cy="60" r="' + R + '" stroke="' + p.color + '" stroke-width="14" ' +
+      'stroke-dasharray="' + Math.max(len - 1.5, 0.5).toFixed(2) + ' ' + C.toFixed(2) + '" stroke-dashoffset="' + (-off).toFixed(2) + '"/>';
+    off += len;
+  });
+  $('#donut').innerHTML = html;
 }
 
 $('#ledgerList').addEventListener('click', async e => {
@@ -533,6 +555,12 @@ window.addEventListener('online', flushPending);
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js');
 }
+
+(function greet() {
+  const d = new Date(), h = d.getHours();
+  $('#greet').textContent = (h < 11 ? '早安' : h < 18 ? '午安' : '晚安') + '，' + (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日 星期' + WEEK[d.getDay()];
+  $('#todayDate').textContent = (d.getMonth() + 1) + '/' + d.getDate();
+})();
 
 updateBadge();
 loadHome();
