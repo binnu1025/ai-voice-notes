@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.01';
+const APP_VERSION = '1.02';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -368,7 +368,10 @@ async function cachedApi(key, action, payload, onData) {
   try { fresh = await api(action, payload); } catch (e) { if (cached !== undefined) return; throw e; }
   if (JSON.stringify(fresh) !== JSON.stringify(cached)) { cacheSet(key, fresh); onData(fresh); }
 }
-const loadErr = e => esc(e instanceof NetworkError ? '離線中，無法讀取' : e.message);
+const loadErr = e => e instanceof NetworkError ? '離線中，無法讀取'
+  : /權限|permission|auth\/|authoriz/i.test(e.message)
+    ? '後端還沒取得授權（這版新增了 Google Tasks 待辦）。<br>請到 Apps Script 編輯器執行一次 <b>setup</b> 並按「允許」，再重新整理。'
+    : esc(e.message);
 
 /* ================= 分頁 ================= */
 let currentView = 'home';
@@ -700,16 +703,13 @@ function renderHome() {
 
 async function loadHomeOnline() {
   const t = today();
-  try {
-    await Promise.all([
-      cachedApi('ev:' + t, 'events', { start: t, end: addDays(t, 1) }, evs => {
-        renderEventList($('#todayEvents'), evs.filter(e => e.kind !== 'todo'), '今天沒有行程');
-      }),
-      cachedApi('todos', 'todos', {}, list => { todoData = list; renderTodosEverywhere(); })
-    ]);
-  } catch (e) {
-    $('#todayEvents').innerHTML = '<li class="empty">' + loadErr(e) + '</li>';
-  }
+  // 行程和待辦分開讀：其中一個失敗，另一個照樣顯示
+  const ev = cachedApi('ev:' + t, 'events', { start: t, end: addDays(t, 1) }, evs => {
+    renderEventList($('#todayEvents'), evs.filter(e => e.kind !== 'todo'), '今天沒有行程');
+  }).catch(e => { $('#todayEvents').innerHTML = '<li class="empty">' + loadErr(e) + '</li>'; });
+  const td = cachedApi('todos', 'todos', {}, list => { todoData = list; renderTodosEverywhere(); })
+    .catch(e => { if (!(e instanceof NetworkError)) toast(loadErr(e).replace(/<[^>]+>/g, ''), 6000); });
+  await Promise.all([ev, td]);
 }
 
 function renderEventList(ul, evs, emptyText) {
