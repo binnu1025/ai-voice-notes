@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.21';
+const APP_VERSION = '1.22';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -2392,6 +2392,60 @@ function renderLoans() {
   renderLoansSummary();
 }
 
+/* ---------- 收到還款面板：可選日期、可選還哪一筆 ---------- */
+let repayFor = null;
+function openRepaySheet(name) {
+  const g = lendGroups(DB.loans.filter(x => x.kind === 'lend')).find(x => x.name === name);
+  if (!g || !g.owed) return;
+  repayFor = name;
+  const open = g.items.filter(l => lendRemain(l) > 0);
+  $('#repayTitle').textContent = name + ' 還錢';
+  $('#repayInfo').innerHTML = '總共還欠 <b>' + money(g.owed) + '</b>，只還一部分也可以。';
+  $('#rpAmount').value = ''; $('#rpDate').value = today();
+  $('#rpTarget').innerHTML = (open.length > 1 ? '<option value="">自動：從最早借的那筆開始抵</option>' : '') +
+    open.map(l => '<option value="' + esc(l.id) + '">' + (l.date ? l.date.slice(0, 4) + '/' + Number(l.date.slice(5, 7)) + '/' + Number(l.date.slice(8, 10)) + ' ' : '') + money(l.amount) + '・欠 ' + money(lendRemain(l)) + (l.note ? '・' + esc(l.note) : '') + '</option>').join('');
+  updateRepayHint();
+  $('#repaySheet').hidden = false;
+  document.body.classList.add('sheet-open');
+  setTimeout(() => $('#rpAmount').focus(), 50);
+}
+function closeRepaySheet() { $('#repaySheet').hidden = true; document.body.classList.remove('sheet-open'); repayFor = null; }
+function updateRepayHint() {
+  const l = DB.loans.find(x => x.id === $('#rpTarget').value), n = numVal('#rpAmount');
+  const cap = l ? lendRemain(l) : null;
+  $('#repayHint').textContent = l && n > cap ? '這筆只欠 ' + money(cap) + '，多出的 ' + money(n - cap) + ' 會接著抵其他筆。'
+    : l ? '' : '會先抵最早借的那筆，還清了再抵下一筆。';
+}
+['#rpAmount', '#rpTarget'].forEach(s => $(s).addEventListener('input', updateRepayHint));
+$('#rpTarget').addEventListener('change', updateRepayHint);
+$('#repayCancel').addEventListener('click', closeRepaySheet);
+$('#repaySheet').addEventListener('click', e => { if (e.target.id === 'repaySheet') closeRepaySheet(); });
+$('#repaySave').addEventListener('click', () => {
+  const name = repayFor;
+  const g = lendGroups(DB.loans.filter(x => x.kind === 'lend')).find(x => x.name === name);
+  if (!g) { closeRepaySheet(); return; }
+  let n = numVal('#rpAmount');
+  if (!(n > 0)) { toast('請輸入還了多少'); return; }
+  const d = $('#rpDate').value || today();
+  if (d > today()) { toast('還款日期不能在未來'); return; }
+  const extra = Math.max(0, n - g.owed); n -= extra;
+  const target = $('#rpTarget').value, rid = uid('R');
+  // 選了某一筆就先抵那一筆，多的再從最早的開始抵
+  const order = target ? g.items.filter(l => l.id === target).concat(g.items.filter(l => l.id !== target)) : g.items;
+  let left = n;
+  order.forEach(l => {
+    const rem = lendRemain(l);
+    if (!left || !rem) return;
+    const pay = Math.min(rem, left); left -= pay;
+    l.history = (l.history || []).concat([{ date: d, amount: pay, rid }]);
+    l.repaid = l.history.reduce((s, h) => s + (Number(h.amount) || 0), 0);
+    saveLoan(l);
+  });
+  closeRepaySheet(); renderLoans();
+  const owed = g.owed - n;
+  toast((owed ? '✅ 已記下 ' + money(n) + '，' + name + '還欠 ' + money(owed) : '🎉 ' + name + ' 全部還清了') + (extra ? '（多出的 ' + money(extra) + ' 沒有記）' : ''), 3500);
+});
+
 /* ---------- 新增／編輯面板 ---------- */
 let loanSheet = null; // 正在編輯的紀錄（複本）
 function openLoanSheet(rec) {
@@ -2464,8 +2518,17 @@ function renderLendHistory() {
   loanSheet.history = h;
   $('#ldHistory').innerHTML = (h.length ? '<ul class="lend-hist">' + h.map((x, i) =>
     '<li><span>' + fullDay(x.date) + '</span><b>' + money(x.amount) + '</b><button class="del-x" type="button" data-hist-del="' + i + '" aria-label="刪除這筆還款">×</button></li>').join('') + '</ul>'
-    : '<p class="hint">還沒有還款紀錄。在清單上按「收到還款」就會記在這裡。</p>');
+    : '<p class="hint">還沒有還款紀錄。可以在下面補登以前的還款。</p>');
+  $('#ldRpDate').value = today(); $('#ldRpAmount').value = '';
 }
+// 編輯單筆借出時補登還款（按「儲存」才真的存）
+$('#ldRpAdd').addEventListener('click', () => {
+  const n = numVal('#ldRpAmount'), d = $('#ldRpDate').value || today();
+  if (!(n > 0)) { toast('請輸入還款金額'); return; }
+  loanSheet.history = (loanSheet.history || []).concat([{ date: d, amount: n }]);
+  renderLendHistory();
+  toast('已加入，記得按「儲存」');
+});
 $('#ldHistory').addEventListener('click', e => {
   const b = e.target.closest('[data-hist-del]');
   if (!b) return;
@@ -2525,27 +2588,7 @@ $('#view-loans').addEventListener('click', async e => {
   const prep = e.target.closest('[data-person-repay]');
   if (prep) {
     const name = prep.dataset.personRepay;
-    const g = lendGroups(DB.loans.filter(x => x.kind === 'lend')).find(x => x.name === name);
-    if (!g || !g.owed) return;
-    const v = await ask({ title: name + ' 還錢了', message: '總共還欠 ' + money(g.owed) + '。這次還了多少？只還一部分也可以，會從最早借的那筆開始抵。', icon: 'hand', ok: '記下',
-      input: { value: '', placeholder: '例如 2000', prefix: '$', numeric: true } });
-    if (v == null) return;
-    let n = Math.round(Number(String(v).replace(/[^\d.]/g, '')) || 0);
-    if (!(n > 0)) { toast('請輸入金額'); return; }
-    const extra = Math.max(0, n - g.owed); n -= extra;
-    const rid = uid('R'), d = today();
-    let left = n;
-    g.items.forEach(l => {
-      const rem = lendRemain(l);
-      if (!left || !rem) return;
-      const pay = Math.min(rem, left); left -= pay;
-      l.history = (l.history || []).concat([{ date: d, amount: pay, rid }]);
-      l.repaid = l.history.reduce((s, h) => s + (Number(h.amount) || 0), 0);
-      saveLoan(l);
-    });
-    renderLoans();
-    const owed = g.owed - n;
-    toast((owed ? '✅ 已記下 ' + money(n) + '，' + name + '還欠 ' + money(owed) : '🎉 ' + name + ' 全部還清了') + (extra ? '（多出的 ' + money(extra) + ' 沒有記）' : ''), 3500);
+    openRepaySheet(name);
     return;
   }
   const tog = e.target.closest('[data-person-toggle]');
@@ -2907,6 +2950,7 @@ function goBack() {
   if (!$('#sheet').hidden) { closeSheet(); return true; }
   if (!$('#eventSheet').hidden) { closeEventSheet(); return true; }
   if (!$('#todoSheet').hidden) { closeTodoSheet(); return true; }
+  if (!$('#repaySheet').hidden) { closeRepaySheet(); return true; }
   if (!$('#loanSheet').hidden) { closeLoanSheet(); return true; }
   if (!$('#sideMenu').hidden) { closeMenu(); return true; }
   if (currentView === 'loans') { showView(loansFrom || 'home'); return true; }

@@ -882,3 +882,10 @@ details.panel.collapsible[open] summary::after { transform: rotate(-135deg) tran
 .person-detail .lend-hist li[data-loan-edit] { cursor: pointer; }
 .person-detail .lend-hist li b.neg { color: var(--ink); }
 .person-detail .lend-hist li em { font-style: normal; font-size: 12px; color: var(--muted); min-width: 64px; text-align: right; }
+/* 1.22 補登還款 */
+.hist-add { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.hist-add input { flex: 1; min-width: 0; }
+.hist-add input[type=date] { flex: 1.3; }
+.hist-add .btn { flex: none; }
+#repayInfo b { color: var(--accent); }
+#rpTarget { width: 100%; }
