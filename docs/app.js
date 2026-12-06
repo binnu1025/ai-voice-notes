@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.14';
+const APP_VERSION = '1.15';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -94,6 +94,7 @@ function ask(o) {
       setTimeout(() => wrap.remove(), 150);
       resolve(o.input ? (r ? inp.value : null) : r);
     };
+    wrap._cancel = () => done(false); // 給返回手勢用
     const onKey = e => { if (e.key === 'Escape') done(false); if (e.key === 'Enter' && inp) done(true); };
     document.addEventListener('keydown', onKey);
     wrap.addEventListener('click', e => {
@@ -2416,6 +2417,44 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 document.addEventListener('gesturestart', e => e.preventDefault());
 document.addEventListener('touchstart', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 
+/* ================= 返回手勢（螢幕邊緣滑動／返回鍵 → 回上一層） =================
+ * 層級：跳出框 → 語音輸入 → 底部面板 → 訂閱編輯 → 訂閱頁回記帳 → 其他分頁回首頁
+ *      → 首頁未存的確認卡片（先問）→ 首頁再滑一次才離開 App */
+let backArmed = false, exitTimer = null;
+function armBack() {
+  if (backArmed) return;
+  try { history.pushState({ vnBack: 1 }, ''); backArmed = true; } catch (e) { /* 不支援就算了 */ }
+}
+function goBack() {
+  const dlg = [...document.querySelectorAll('.dialog:not(.closing)')].pop();
+  if (dlg && dlg._cancel) { dlg._cancel(); return true; }
+  if (sr || rec) { cancelMic(); return true; }
+  if (!$('#sheet').hidden) { closeSheet(); return true; }
+  if (!$('#eventSheet').hidden) { closeEventSheet(); return true; }
+  if (!$('#todoSheet').hidden) { closeTodoSheet(); return true; }
+  if (currentView === 'subs') {
+    if (subEditing) { subEditing = null; renderSubs(); } else showView('ledger');
+    return true;
+  }
+  if (currentView !== 'home') { showView('home'); return true; }
+  if (drafts.length || unknownParts.length) {
+    const n = drafts.length;
+    ask({ title: '放棄這些內容？', message: n ? '還有 ' + n + ' 筆沒有儲存，放棄後就不會記錄。' : '剛剛說的內容還沒處理。', ok: '放棄', cancel: '繼續編輯', danger: true })
+      .then(yes => { if (yes) { drafts = []; unknownParts = []; heardText = ''; renderDrafts(); } });
+    return true;
+  }
+  return false;
+}
+window.addEventListener('popstate', () => {
+  backArmed = false;
+  clearTimeout(exitTimer);
+  if (goBack()) { armBack(); return; }
+  toast('再滑一次就會離開 App', 2000);
+  exitTimer = setTimeout(armBack, 2000); // 兩秒內再滑一次才真的離開
+});
+// 使用者一碰畫面就補上返回點（Chrome 規定要有互動才算數）
+['pointerdown', 'keydown'].forEach(t => document.addEventListener(t, armBack, { capture: true, passive: true }));
+
 (async function start() {
   document.querySelectorAll('.app-version').forEach(el => { el.textContent = APP_VERSION; });
   const d = new Date(), h = d.getHours();
@@ -2432,6 +2471,7 @@ document.addEventListener('touchstart', e => { if (e.touches.length > 1) e.preve
   if (action === 'add') { showView('ledger'); openSheet(null); }
   else if (action === 'mic') { showView('home'); setTimeout(toggleMic, 150); }
   if (action || view) history.replaceState(null, '', location.pathname + location.hash);
+  armBack();
 
   loadHomeOnline().then(prefetchCalendar);
   syncNow();

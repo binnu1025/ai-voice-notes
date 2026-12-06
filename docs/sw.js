@@ -1,8 +1,8 @@
 // 離線快取：一律先向伺服器拿最新版（略過瀏覽器快取），沒網路或逾時時用離線快取
 // 每次更新前端時，請同步調整這裡的版本號和 index.html 裡的 ?v=
-const CACHE = 'voice-notes-v24';
+const CACHE = 'voice-notes-v25';
 const SHELL = [
-  './', 'index.html', 'style.css?v=24', 'parser.js?v=24', 'app.js?v=24', 'manifest.webmanifest?v=24',
+  './', 'index.html', 'style.css?v=25', 'parser.js?v=25', 'app.js?v=25', 'manifest.webmanifest?v=25',
   'icons/cat-app-192.png?v=23', 'icons/cat-app-512.png?v=23',
   'icons/cat-hero.jpg?v=23', 'icons/cat-listen.jpg?v=23', 'icons/cat-think.jpg?v=23',
   'icons/cat-sweat.jpg?v=23', 'icons/cat-sleep.jpg?v=23', 'icons/cat-amway.jpg?v=23', 'icons/cat-play.jpg?v=23'

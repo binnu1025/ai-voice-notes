@@ -1,7 +1,7 @@
 # 交班手冊：語音記事 PWA
 
 這份手冊寫給接手的 AI 開發工具（例如 Antigravity）或工程師，讀完就能安全地修改與發布。
-最後更新：2026-12-06，目前版本 **1.14**（下一次改前端請升到 **1.15**、`?v=25`、`voice-notes-v25`）。
+最後更新：2026-12-06，目前版本 **1.15**（下一次改前端請升到 **1.16**、`?v=26`、`voice-notes-v26`）。
 
 ---
 
@@ -51,9 +51,9 @@ Google Apps Script 網頁應用程式（backend/Code.js）
 ## 4. ⚠️ 必守規則（違反會出事）
 
 1. **每次改前端都要升版本**，四個地方一起改：
-   - `docs/app.js` 開頭的 `APP_VERSION`（每次 +0.01，例如 1.14 → 1.15）
+   - `docs/app.js` 開頭的 `APP_VERSION`（每次 +0.01，例如 1.15 → 1.16）
    - `docs/index.html` 裡所有 `?v=N`（style.css、parser.js、app.js、manifest.webmanifest）
-   - `docs/sw.js` 的 `CACHE = 'voice-notes-vN'` 和 `SHELL` 裡的 `?v=N`（N 與 index.html 相同，每次 +1，下次為 `25`）
+   - `docs/sw.js` 的 `CACHE = 'voice-notes-vN'` 和 `SHELL` 裡的 `?v=N`（N 與 index.html 相同，每次 +1，下次為 `26`）
    - `README.md` 的「版本紀錄」加一行
    沒同步升版，手機會拿到新 HTML 配舊 CSS／JS（曾發生過）。
 2. **不可使用瀏覽器原生 `confirm()`／`prompt()`／`alert()`**。一律用 `app.js` 的 `ask({ title, message, ok, danger, icon, input })`（回傳 Promise）。
@@ -61,7 +61,8 @@ Google Apps Script 網頁應用程式（backend/Code.js）
 4. **記帳不可寫進 Google 日曆**，只有行程會。行程寫入使用者的**主日曆**，不要另建日曆。
 5. **免費**：不要加入付費 API；Gemini 只用免費額度（見第 7 節）。
 6. **不要使用有版權的卡通角色**：已改用擁有者自家兩隻橘貓（橘白貓＋全橘虎斑）的日系暖水彩插畫。
-7. 使用者不需要：每日摘要信、電子發票整合；**App 鎖定不可放大**，且所有貓咪插畫維持**靜止不加晃動動畫**。
+7. **返回手勢（1.15）**：`app.js` 的 `goBack()` 依層級處理系統返回（邊緣滑動／返回鍵），靠 `history.pushState` 保留一個返回點（`armBack()`）。**新增任何跳出面板或子頁面時，要在 `goBack()` 加上對應的關閉步驟**；自訂對話框由 `ask()` 的 `wrap._cancel` 處理，不用另外加。
+8. 使用者不需要：每日摘要信、電子發票整合；**App 鎖定不可放大**，且所有貓咪插畫維持**靜止不加晃動動畫**。
 
 ## 5. 本機開發與測試
 
@@ -122,7 +123,9 @@ clasp deploy -i <既有的部署ID> --description "說明"
 
 ## 8. 目前狀態與待辦
 
-**1.14 剛上線（前端 commit `e5ff813`、後端部署 `@10`）：**
+**1.15 剛上線**：返回手勢（層級版，使用者選的）。只在電腦瀏覽器用 `history.back()` 模擬測過，尚未在 X100 上用真的邊緣滑動測試。
+
+**1.14（前端 commit `e5ff813`、後端部署 `@10`）：**
 - 剛修復點擊「交給 AI 判斷」出現 `Request contains an invalid argument.`（HTTP 400）的問題，待使用者在手機實測真 Gemini 金鑰直連。
 - 已完成：語音改字與取消、常駐「改字重判／交給 AI 重判」、本機規則多項 Bug 修復與個人分類學習、行程／待辦編輯、記事左右滑切換行事曆與待辦、記帳搜尋／付款小計／可點擊走勢圖／分類排序、鎖定防放大、品牌圖示（LINE Premium、Claude、安麗等）、雙橘貓暖水彩主題（橘貓尖耳、貓掌肉球 `＋` 按鈕、融底靜態貓圖）。
 
