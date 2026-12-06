@@ -159,49 +159,12 @@ function parse_(text, audio, mimeType, speed) {
   const userParts = [{ text: prompt }];
   if (audio) userParts.push({ inline_data: { mime_type: mimeType || 'audio/wav', data: audio } });
 
-  const PARSE_SCHEMA = {
-    type: 'OBJECT',
-    properties: {
-      transcript: { type: 'STRING' },
-      items: {
-        type: 'ARRAY',
-        items: {
-          type: 'OBJECT',
-          properties: {
-            type: { type: 'STRING', enum: ['expense', 'event', 'todo', 'subscription'] },
-            kind: { type: 'STRING', enum: ['支出', '收入'] },
-            amount: { type: 'NUMBER' },
-            category: { type: 'STRING' },
-            payment: { type: 'STRING' },
-            date: { type: 'STRING' },
-            note: { type: 'STRING' },
-            title: { type: 'STRING' },
-            allDay: { type: 'BOOLEAN' },
-            start: { type: 'STRING' },
-            end: { type: 'STRING' },
-            location: { type: 'STRING' },
-            reminderMinutes: { type: 'INTEGER', nullable: true },
-            due: { type: 'STRING' },
-            dueTime: { type: 'STRING' },
-            name: { type: 'STRING' },
-            cycle: { type: 'STRING', enum: ['月', '年'] },
-            day: { type: 'INTEGER' },
-            month: { type: 'INTEGER', nullable: true }
-          },
-          required: ['type']
-        }
-      },
-      message: { type: 'STRING' }
-    },
-    required: ['transcript', 'items', 'message']
-  };
-
   // 關閉「思考」會快很多；不同世代的模型設定方式不同，試過一次就記住哪種可用
   const THINK = { budget: { thinkingBudget: 0 }, level: { thinkingLevel: 'minimal' }, none: null };
   const callModel = model => {
     const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
     const fetchWith = mode => {
-      const gen = { responseMimeType: 'application/json', responseSchema: PARSE_SCHEMA, temperature: 0.1, maxOutputTokens: 512 };
+      const gen = { responseMimeType: 'application/json', temperature: 0.1, maxOutputTokens: 1024 };
       if (THINK[mode]) gen.thinkingConfig = THINK[mode];
       return UrlFetchApp.fetch(url, {
         method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key },
@@ -217,12 +180,12 @@ function parse_(text, audio, mimeType, speed) {
     for (let i = 0; i < order.length; i++) {
       mode = order[i];
       res = fetchWith(mode);
-      const thinkErr = res.getResponseCode() === 400 && /thinking/i.test(res.getContentText());
-      if (thinkErr && known && mode === known) {
+      const retry400 = res.getResponseCode() === 400 && mode !== 'none' && i < order.length - 1;
+      if (retry400 && known && mode === known) {
         PROPS.deleteProperty(cfgKey);
         known = '';
       }
-      if (!thinkErr) break;
+      if (!retry400) break;
     }
     if (!known && res.getResponseCode() < 300) PROPS.setProperty(cfgKey, mode);
     return { res: res, mode: mode, model: model };

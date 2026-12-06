@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.13';
+const APP_VERSION = '1.14';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -752,48 +752,20 @@ async function loadAiConfig() {
   return aiCfg;
 }
 
-const AI_RESPONSE_SCHEMA = {
-  type: 'OBJECT',
-  properties: {
-    transcript: { type: 'STRING' },
-    message: { type: 'STRING' },
-    items: {
-      type: 'ARRAY',
-      items: {
-        type: 'OBJECT',
-        properties: {
-          type: { type: 'STRING', enum: ['expense', 'event', 'todo', 'subscription'] },
-          kind: { type: 'STRING' },
-          amount: { type: 'NUMBER' },
-          category: { type: 'STRING' },
-          payment: { type: 'STRING' },
-          date: { type: 'STRING' },
-          note: { type: 'STRING' },
-          title: { type: 'STRING' },
-          allDay: { type: 'BOOLEAN' },
-          start: { type: 'STRING' },
-          end: { type: 'STRING' },
-          location: { type: 'STRING' },
-          reminderMinutes: { type: 'NUMBER', nullable: true },
-          due: { type: 'STRING' },
-          dueTime: { type: 'STRING' },
-          name: { type: 'STRING' },
-          cycle: { type: 'STRING' },
-          day: { type: 'NUMBER' },
-          month: { type: 'NUMBER', nullable: true }
-        },
-        required: ['type']
-      }
-    }
-  },
-  required: ['items']
-};
-
-function buildSystemInstruction() {
+function buildPrompt(text, isAudio) {
   const cats = { expense: catsFor('支出'), income: catsFor('收入') };
   const defPay = defaultPayment();
+  const d = new Date();
   return [
-    '你是繁體中文記帳、行事曆與待辦助理。把使用者的內容拆解成一或多筆結構化資料，只輸出符合 schema 的 JSON。',
+    '你是繁體中文記帳、行事曆與待辦助理。把使用者的' + (isAudio ? '錄音' : '輸入') + '內容拆解成一或多筆資料，只輸出純 JSON。',
+    '現在時間：' + today() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + '（星期' + WEEK[d.getDay()] + '，台灣時區）。',
+    '',
+    '輸出格式：{"transcript":"' + (isAudio ? '錄音的逐字稿（繁體中文）' : '') + '","items":[...],"message":"無法解析或缺少必要資訊（例如沒講金額）時給使用者的簡短說明，否則空字串"}',
+    '記帳：{"type":"expense","kind":"支出或收入","amount":數字,"category":"分類","payment":"付款方式","date":"YYYY-MM-DD","note":"簡短說明"}',
+    '行程：{"type":"event","title":"標題","date":"YYYY-MM-DD","allDay":true或false,"start":"HH:mm","end":"HH:mm","location":"地點或空字串","reminderMinutes":數字或null,"note":"補充或空字串"}',
+    '待辦：{"type":"todo","title":"要做的事","due":"YYYY-MM-DD 或空字串","dueTime":"HH:mm 或空字串","note":"補充或空字串"}',
+    '訂閱：{"type":"subscription","name":"名稱","amount":數字,"cycle":"月或年","day":扣款日1到31,"month":年繳的月份1到12或null,"category":"支出分類","payment":"付款方式"}',
+    '',
     '規則：',
     '- 支出分類只能是：' + cats.expense.join('、') + '；收入分類只能是：' + cats.income.join('、') + '。選最貼近的一個，真的都不適合才選「其他」。',
     '- 付款方式只能是：' + PAYMENTS.join('、') + '。記帳沒提到填「' + defPay + '」，訂閱沒提到填「信用卡」。提到刷卡填信用卡，提到 Line Pay、街口、Apple Pay、悠遊卡等填行動支付。',
@@ -802,16 +774,12 @@ function buildSystemInstruction() {
     '- 「下午兩點」= 14:00，「晚上七點半」= 19:30。',
     '- 已發生的消費或收入 → expense，沒提日期用今天；不要同時產生行程或待辦。',
     '- 會議、約會、看診、聚餐、活動等 → event；沒時間則 allDay=true、start/end 空字串；有開始沒結束預設一小時；有說提前多久提醒才填 reminderMinutes。',
-    '- 「提醒我…」「要記得…」「待辦」「要去做…」→ todo；有期限填 due，有說幾點填 dueTime。',
+    '- 「提醒我…」「要記得…」「待辦」「要去做…」「買便當（沒講金額像要去做的事）」→ todo；有期限填 due，有說幾點填 dueTime。',
     '- 「訂閱」「月費」「年費」「每月扣款」「自動續訂」→ subscription；沒說扣款日用今天日期數字；年繳沒說月份用這個月。',
-    '- 一句話可包含多筆，請全部拆出來；完全無法理解時 items 為空陣列並在 message 簡短說明。'
+    '- 一句話可包含多筆，請全部拆出來；完全無法理解時 items 為空陣列並在 message 簡短說明。',
+    '',
+    isAudio ? '使用者的錄音在附件。' : '使用者說：' + text
   ].join('\n');
-}
-
-function buildUserPrompt(text, isAudio) {
-  const d = new Date();
-  return '現在時間：' + today() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + '（星期' + WEEK[d.getDay()] + '，台灣時區）。\n' +
-    (isAudio ? '請先將附件錄音轉成繁體中文逐字稿放進 transcript，再解析 items。' : '使用者說：' + text);
 }
 
 const hhmm = s => /^\d{1,2}:\d{2}$/.test(s || '') ? ('0' + s).slice(-5) : '';
@@ -874,11 +842,11 @@ function quotaMsg() {
 const THINK = { budget: { thinkingBudget: 0 }, level: { thinkingLevel: 'minimal' }, none: null };
 
 /** 串流呼叫一個模型；onText 會收到目前累積的文字 */
-async function streamModel(model, sysText, parts, onText) {
+async function streamModel(model, parts, onText) {
   const known = aiCfg.think && aiCfg.think[model];
   const order = known ? [known].concat(['budget', 'level', 'none'].filter(x => x !== known)) : ['budget', 'level', 'none'];
   for (let i = 0; i < order.length; i++) {
-    const gen = { responseMimeType: 'application/json', responseSchema: AI_RESPONSE_SCHEMA, temperature: 0.1, maxOutputTokens: 512 };
+    const gen = { responseMimeType: 'application/json', temperature: 0.1, maxOutputTokens: 1024 };
     if (THINK[order[i]]) gen.thinkingConfig = THINK[order[i]];
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 20000);
@@ -887,7 +855,6 @@ async function streamModel(model, sysText, parts, onText) {
       res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':streamGenerateContent?alt=sse', {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': aiCfg.key },
         body: JSON.stringify({
-          systemInstruction: { parts: [{ text: sysText }] },
           contents: [{ role: 'user', parts }],
           generationConfig: gen
         }),
@@ -900,7 +867,8 @@ async function streamModel(model, sysText, parts, onText) {
     if (!res.ok) {
       clearTimeout(timer);
       const body = await res.text();
-      if (res.status === 400 && /thinking/i.test(body) && i < order.length - 1) {
+      // 任何帶 thinkingConfig 的 400（含籠統的 Request contains an invalid argument）都自動降級重試
+      if (res.status === 400 && order[i] !== 'none' && i < order.length - 1) {
         if (known && i === 0 && aiCfg.think) { delete aiCfg.think[model]; LS.set('ai', aiCfg); }
         continue;
       }
@@ -944,8 +912,7 @@ async function streamModel(model, sysText, parts, onText) {
 
 async function directParse(payload) {
   const isAudio = !!payload.audio;
-  const sysText = buildSystemInstruction();
-  const parts = [{ text: buildUserPrompt(payload.text || '', isAudio) }];
+  const parts = [{ text: buildPrompt(payload.text || '', isAudio) }];
   if (isAudio) parts.push({ inline_data: { mime_type: payload.mimeType || 'audio/wav', data: payload.audio } });
   const onText = t => {
     const m = t.match(/"transcript"\s*:\s*"((?:[^"\\]|\\.)*)/);
@@ -968,18 +935,19 @@ async function directParse(payload) {
     model = usable[i];
     try {
       bumpAiCount();
-      got = read(await streamModel(model, sysText, parts, onText));
+      got = read(await streamModel(model, parts, onText));
       if (got) break; // 有解析出結果就停；聽不懂（items 空）也停，不再多花一次額度
     } catch (e) {
       if (e instanceof NetworkError) throw e;
       lastErr = e;
       if (e.code === 429) { markQuota(model, e.body); continue; } // 這個模型額度用完，換另一個
-      if (e.code === 400 || e.code === 401 || e.code === 403) throw e;
+      if (e.code === 401 || e.code === 403) throw e; // 金鑰問題直接中斷
+      // 400 / 404 / 5xx：換下一個可用模型試試
     }
   }
   if (!got) {
     if (lastErr && lastErr.code === 429) throw new AiError(quotaMsg(), 429);
-    if (lastErr) throw lastErr;
+    if (lastErr) throw new AiError('AI 暫時無法解讀（' + (lastErr.code || '錯誤') + '）：' + lastErr.message, lastErr.code, lastErr.body);
     throw new Error('Gemini 回傳格式無法解讀，請再說一次');
   }
   const fellBack = model !== order[0];
@@ -2470,5 +2438,5 @@ document.addEventListener('touchstart', e => { if (e.touches.length > 1) e.preve
   flushPending();
   syncCategories();
   syncPrefs();
-  if (!aiCfg) loadAiConfig();
+  loadAiConfig();
 })();
