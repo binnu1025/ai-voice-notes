@@ -18,7 +18,7 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { margin: 0; }
+html, body { margin: 0; touch-action: pan-x pan-y; overscroll-behavior-y: none; }
 body {
   font-family: system-ui, -apple-system, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
   background: var(--bg);
@@ -565,8 +565,28 @@ details.panel.collapsible[open] summary::after { transform: rotate(-135deg) tran
 
 /* 分類管理 */
 .cat-group { margin-top: 14px; }
-.cat-label { font-size: 12.5px; font-weight: 600; color: var(--muted); margin-bottom: 8px; }
+.cat-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.cat-label { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.small-link { font-size: 13px; padding: 4px 2px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.cat-sort-list { display: flex; flex-direction: column; gap: 6px; }
+.cat-sort-row {
+  display: flex; align-items: center; gap: 10px;
+  background: var(--bg); border-radius: 12px; padding: 8px 10px 8px 12px;
+  font-size: 14px; font-weight: 600; color: var(--ink);
+}
+.cat-sort-row i { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.cat-sort-row span { flex: 1; }
+.cat-sort-btns { display: flex; gap: 6px; }
+.sort-btn {
+  width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--card); color: var(--ink); font-size: 15px; font-weight: 700;
+  display: grid; place-items: center; cursor: pointer; padding: 0;
+  transition: transform .1s, background .12s;
+}
+.sort-btn:active:not(:disabled) { transform: scale(.94); background: var(--accent-soft); }
+.sort-btn:disabled { opacity: .35; cursor: default; }
+.brand-ico svg { width: 22px; height: 22px; stroke: #fff; stroke-width: 1.9; }
 .chip {
   display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--ink);
   background: var(--bg); border-radius: 99px; padding: 5px 6px 5px 12px;

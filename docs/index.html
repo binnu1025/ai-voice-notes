@@ -2,13 +2,13 @@
 <html lang="zh-Hant-TW">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#f3efe9">
   <title>語音記事</title>
-  <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icons/icon-192.png">
-  <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=18">
+  <link rel="manifest" href="manifest.webmanifest?v=19">
+  <link rel="icon" href="icons/icon-192.png?v=19">
+  <link rel="apple-touch-icon" href="icons/icon-192.png?v=19">
+  <link rel="stylesheet" href="style.css?v=19">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -42,6 +42,16 @@
       <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/></symbol>
       <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.2"/></symbol>
       <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 9.6 4.5 4.5 0 0 0 7 18.5z"/></symbol>
+      <symbol id="i-b-line" viewBox="0 0 24 24"><path d="M12 4.5c-4.7 0-8.5 3.1-8.5 6.9 0 2.3 1.4 4.3 3.5 5.6-.1.9-.5 2.1-.7 2.5 1.3-.2 2.9-.8 3.9-1.4.6.1 1.2.2 1.8.2 4.7 0 8.5-3.1 8.5-6.9S16.7 4.5 12 4.5z"/><path d="M8.5 9.2v4.1h2.4M13.2 9.2v4.1M15.6 9.2l2 4.1V9.2"/></symbol>
+      <symbol id="i-b-claude" viewBox="0 0 24 24"><path d="M12 3.5v17M3.5 12h17M5.9 5.9l12.2 12.2M18.1 5.9 5.9 18.1M8.6 4.4l6.8 15.2M19.6 8.6 4.4 15.4"/></symbol>
+      <symbol id="i-b-netflix" viewBox="0 0 24 24"><path d="M7.5 19.5V4.5l9 15V4.5"/></symbol>
+      <symbol id="i-b-spotify" viewBox="0 0 24 24"><path d="M5.5 9.5c4.2-1.2 9.2-1 13 .8M6.6 13.1c3.5-.9 7.6-.7 10.7.7M7.8 16.5c2.7-.7 5.8-.5 8.2.6"/></symbol>
+      <symbol id="i-b-youtube" viewBox="0 0 24 24"><rect x="3.5" y="6.2" width="17" height="11.6" rx="3.2"/><path d="m10.2 9.5 5 2.5-5 2.5z"/></symbol>
+      <symbol id="i-b-chatgpt" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 4.5a3.5 3.5 0 0 1 6 2.5 3.5 3.5 0 0 1 1 6.5 3.5 3.5 0 0 1-5 5.3 3.5 3.5 0 0 1-6.5-1 3.5 3.5 0 0 1-2.5-6 3.5 3.5 0 0 1 7-7.3z"/></symbol>
+      <symbol id="i-b-gemini" viewBox="0 0 24 24"><path d="M12 3.5c.8 4.8 3.7 7.7 8.5 8.5-4.8.8-7.7 3.7-8.5 8.5-.8-4.8-3.7-7.7-8.5-8.5 4.8-.8 7.7-3.7 8.5-8.5z"/></symbol>
+      <symbol id="i-b-disney" viewBox="0 0 24 24"><path d="M5.5 17.5h4.2c3.2 0 5.3-1.8 5.3-4.6s-2.1-4.4-5.3-4.4H7.5v9M17.5 8.5v4M15.5 10.5h4"/></symbol>
+      <symbol id="i-b-apple" viewBox="0 0 24 24"><path d="M12.5 6.8c.6-1.2 1.7-2 2.9-2.2-.1 1.3-.8 2.4-1.9 3.1-.5.3-1 .5-1.5.5M12 8.8c-1.8 0-2.7-.8-4-.8-2.2 0-3.8 2-3.8 4.8 0 3.4 2.1 6.7 4 6.7 1 0 1.6-.6 2.8-.6s1.8.6 2.8.6c1.9 0 3.8-2.9 4-6.2-1.8-.8-2.6-2.5-2.1-4.3-1.2-.1-2.3.8-3.7.8z"/></symbol>
+      <symbol id="i-b-kkbox" viewBox="0 0 24 24"><path d="M7.5 5.5v13M7.5 12l7.5-6.5M10.5 9.5 16.5 18.5"/></symbol>
     </defs>
   </svg>
 
@@ -154,7 +164,7 @@
         <div><span>每月固定支出</span><b id="subsMonthly">$0</b></div>
         <div><span>一年總計</span><b id="subsYearly">$0</b></div>
       </div>
-      <p class="hint">到扣款日會自動記一筆帳；幾天沒開 App 也不會漏，下次打開時自動補記。</p>
+      <p class="hint">每月固定支出在當月就會先計入本月支出與預算；若調整金額或暫停，尚未扣款的會自動更新。</p>
       <div class="section-head"><h2>訂閱項目</h2>
         <button id="addSub" class="text-btn"><svg><use href="#i-plus"/></svg>新增</button>
       </div>
@@ -262,9 +272,9 @@
 
       <div class="panel">
         <h2>記帳分類</h2>
-        <p class="hint">新增或刪除後會自動儲存，電腦和手機共用。刪除分類不會影響已經記好的帳。</p>
+        <p class="hint">可新增、刪除或調整順序，改完會自動儲存並與電腦共用。刪除分類不會影響已經記好的帳。</p>
         <div class="cat-group">
-          <div class="cat-label">支出</div>
+          <div class="cat-head"><span class="cat-label">支出</span><button type="button" class="text-btn small-link" data-cat-sort="expense">調整順序</button></div>
           <div id="catsExpense" class="chips"></div>
           <div class="cat-add">
             <input id="newExpenseCat" maxlength="10" placeholder="新增支出分類，例如：寵物">
@@ -272,7 +282,7 @@
           </div>
         </div>
         <div class="cat-group">
-          <div class="cat-label">收入</div>
+          <div class="cat-head"><span class="cat-label">收入</span><button type="button" class="text-btn small-link" data-cat-sort="income">調整順序</button></div>
           <div id="catsIncome" class="chips"></div>
           <div class="cat-add">
             <input id="newIncomeCat" maxlength="10" placeholder="新增收入分類，例如：投資">
@@ -398,7 +408,7 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script src="parser.js?v=18"></script>
-  <script src="app.js?v=18"></script>
+  <script src="parser.js?v=19"></script>
+  <script src="app.js?v=19"></script>
 </body>
 </html>

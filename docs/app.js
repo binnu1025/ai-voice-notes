@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.08';
+const APP_VERSION = '1.09';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -301,22 +301,38 @@ function billingDates(sub, from, to) {
 }
 const nextBilling = sub => billingDates(sub, today(), addDays(today(), 400))[0] || '';
 
-/** 自動記帳：補上所有到期但還沒記的扣款（同一筆扣款在不同裝置產生的 ID 相同，不會重複） */
+const monthEndOf = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(daysInMonth(d.getFullYear(), d.getMonth() + 1));
+
+/** 自動記帳：當月（含尚未到期的固定支出）與過去漏記的扣款一律計入，讓本月支出與預算即時反映固定支出 */
 function generateSubCharges() {
-  const t = today(), floor = addDays(t, -400);
+  const t = today(), floor = addDays(t, -400), end = monthEndOf(new Date());
   let added = 0;
   DB.subs.forEach(sub => {
     if (!sub.active || !sub.amount) return;
     const from = sub.startDate > floor ? sub.startDate : floor;
-    billingDates(sub, from, t).forEach(d => {
+    billingDates(sub, from, end).forEach(d => {
       const id = 'S-' + sub.id + '-' + d;
       if (DB.tomb.indexOf(id) >= 0 || DB.expenses.some(e => e.id === id)) return;
       addExpense({ date: d, kind: '支出', amount: sub.amount, category: sub.category, payment: sub.payment, note: sub.name + '（訂閱）' }, '訂閱自動記帳', id);
       added++;
     });
   });
-  if (added) { changed(); toast('已自動記錄 ' + added + ' 筆訂閱扣款'); }
+  if (added) { changed(); toast('已自動計入 ' + added + ' 筆固定支出'); }
   return added;
+}
+
+/** 同步更新或移除尚未到扣款日的未來自動記帳（編輯金額／日期、暫停或刪除訂閱時呼叫） */
+function syncFutureSubCharges(sub, keepActive) {
+  const t = today(), end = monthEndOf(new Date()), prefix = 'S-' + sub.id + '-';
+  const validDates = keepActive && sub.active ? new Set(billingDates(sub, sub.startDate, end)) : new Set();
+  DB.expenses.slice().forEach(e => {
+    if (!String(e.id).startsWith(prefix) || e.date <= t) return;
+    if (validDates.has(e.date)) {
+      updateExpense(e.id, { amount: sub.amount, category: sub.category, payment: sub.payment, note: sub.name + '（訂閱）' });
+    } else {
+      deleteExpense(e.id);
+    }
+  });
 }
 
 async function syncSubReminder(sub) {
@@ -339,6 +355,7 @@ async function saveSub(fields, existingId) {
       ('cycle' in fields && fields.cycle !== sub.cycle);
     Object.assign(sub, fields);
     if (scheduleChanged && !fields.startDate) sub.startDate = today(); // 修改扣款日不回頭補記過去 400 天
+    syncFutureSubCharges(sub, sub.active);
   } else {
     sub = Object.assign({ id: uid('S'), startDate: today(), active: true, remindDays: 0, calendarId: '' }, fields);
     DB.subs.push(sub);
@@ -356,6 +373,7 @@ async function deleteSub(id) {
   const sub = DB.subs.find(s => s.id === id);
   if (!sub) return;
   if (sub.calendarId) await syncSubReminder(Object.assign({}, sub, { active: false }));
+  syncFutureSubCharges(sub, false);
   DB.subs = DB.subs.filter(s => s.id !== id);
   queueDel('subs', id);
   changed();
@@ -1557,13 +1575,37 @@ $('#todoTitle').addEventListener('keydown', e => { if (e.key === 'Enter') { e.pr
 
 /* ================= 記事：行事曆 ================= */
 let noteSeg = 'cal';
-document.querySelectorAll('[data-seg]').forEach(b => b.addEventListener('click', () => {
-  noteSeg = b.dataset.seg;
-  document.querySelectorAll('[data-seg]').forEach(x => x.classList.toggle('active', x === b));
+function setNoteSeg(seg) {
+  if (noteSeg === seg) return;
+  noteSeg = seg;
+  document.querySelectorAll('[data-seg]').forEach(x => x.classList.toggle('active', x.dataset.seg === seg));
   $('#seg-cal').hidden = noteSeg !== 'cal';
   $('#seg-todo').hidden = noteSeg !== 'todo';
   if (noteSeg === 'cal') loadCalendar(); else loadTodos();
-}));
+}
+document.querySelectorAll('[data-seg]').forEach(b => b.addEventListener('click', () => setNoteSeg(b.dataset.seg)));
+
+// 記事頁左右滑動切換「行事曆 ⇄ 待辦」
+(function bindNotesSwipe() {
+  const view = $('#view-notes');
+  if (!view) return;
+  let sx = 0, sy = 0, st = 0, track = false;
+  view.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) { track = false; return; }
+    const tag = e.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') { track = false; return; }
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now(); track = true;
+  }, { passive: true });
+  view.addEventListener('touchend', e => {
+    if (!track || !e.changedTouches.length) return;
+    track = false;
+    const dx = e.changedTouches[0].clientX - sx;
+    const dy = e.changedTouches[0].clientY - sy;
+    if (Date.now() - st > 700 || Math.abs(dx) < 55 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+    if (dx < 0 && noteSeg === 'cal') setNoteSeg('todo');
+    else if (dx > 0 && noteSeg === 'todo') setNoteSeg('cal');
+  }, { passive: true });
+})();
 
 let calMonth = new Date(); calMonth.setDate(1);
 let calSelected = today();
@@ -1647,6 +1689,24 @@ function catIcon(c) {
   return hit ? (hit[1] === 'home' || hit[1] === 'repeat' ? icon(hit[1]) : icon('c-' + hit[1])) : esc(String(c).slice(0, 1));
 }
 const catIco = c => '<span class="ico" style="background:' + catColor(c) + '">' + catIcon(c) + '</span>';
+
+const BRAND_ICONS = [
+  [/line\s*premium|line\s*會員|line\s*tv|line\s*music|\bline\b/i, 'b-line', '#06c755'],
+  [/claude|anthropic/i, 'b-claude', '#d97757'],
+  [/netflix/i, 'b-netflix', '#e50914'],
+  [/spotify/i, 'b-spotify', '#1db954'],
+  [/youtube|yt\s*premium/i, 'b-youtube', '#e62117'],
+  [/chatgpt|openai/i, 'b-chatgpt', '#10a37f'],
+  [/gemini|google\s*(one|ai)/i, 'b-gemini', '#4285f4'],
+  [/disney\+|disney/i, 'b-disney', '#113ccf'],
+  [/apple|icloud/i, 'b-apple', '#2e2621'],
+  [/kkbox/i, 'b-kkbox', '#00aed8']
+];
+function brandIco(name, fallbackCat) {
+  const hit = BRAND_ICONS.find(([re]) => re.test(String(name || '')));
+  if (hit) return '<span class="ico brand-ico" style="background:' + hit[2] + '">' + icon(hit[1]) + '</span>';
+  return catIco(fallbackCat);
+}
 
 let ledgerDate = new Date();
 let ledgerPeriod = LS.get('ledgerPeriod', 'month');
@@ -1749,12 +1809,12 @@ function renderLedgerList(data) {
   $('#ledgerBody').innerHTML = Object.keys(days).sort().reverse().map(d => {
     const list = days[d], o = list.filter(e => e.kind === '支出').reduce((s, e) => s + e.amount, 0),
       i = list.filter(e => e.kind === '收入').reduce((s, e) => s + e.amount, 0);
-    return '<div class="day-head"><span>' + dayLabel(d) + (d === today() ? ' 今天' : '') + '</span><span>' +
+    return '<div class="day-head"><span>' + dayLabel(d) + (d === today() ? ' 今天' : d > today() ? ' 預計' : '') + '</span><span>' +
       (i ? '<span class="pos">+' + money(i) + '</span>　' : '') + (o ? '支出 ' + money(o) : '') + '</span></div>' +
       '<div class="day-card">' + list.map(e =>
-        '<div class="tx" data-edit="' + esc(e.id) + '">' + catIco(e.category) +
+        '<div class="tx" data-edit="' + esc(e.id) + '">' + brandIco(e.note, e.category) +
         '<div class="main"><div class="t">' + esc(e.note || e.category) + '</div>' +
-        '<div class="sub">' + esc(e.category) + ' · ' + esc(e.payment) + (DB.outbox.expenses.up[e.id] ? ' · 待備份' : '') + '</div></div>' +
+        '<div class="sub">' + esc(e.category) + ' · ' + esc(e.payment) + (e.date > today() && String(e.id).startsWith('S-') ? ' · 預計扣款' : '') + (DB.outbox.expenses.up[e.id] ? ' · 待備份' : '') + '</div></div>' +
         '<span class="' + (e.kind === '收入' ? 'amt-in">+' : 'amt-out">-') + money(e.amount) + '</span></div>').join('') + '</div>';
   }).join('');
 }
@@ -1969,9 +2029,15 @@ document.addEventListener('keydown', e => {
 let subEditing = null; // null：沒有在編輯；'new'：新增；其他：訂閱 ID
 let subDraft = null;
 const monthlyOf = s => s.cycle === '年' ? s.amount / 12 : s.amount;
-function isSubBillingToday(s) {
+function isSubBillingThisMonth(s) {
   const d = new Date();
-  return Number(s.day) === d.getDate() && (s.cycle !== '年' || Number(s.month || (d.getMonth() + 1)) === d.getMonth() + 1);
+  const dim = daysInMonth(d.getFullYear(), d.getMonth() + 1);
+  const billDay = Math.min(Number(s.day) || 1, dim);
+  return billDay >= d.getDate() && (s.cycle !== '年' || Number(s.month || (d.getMonth() + 1)) === d.getMonth() + 1);
+}
+function nextMonthFirst() {
+  const d = new Date();
+  return ymd(new Date(d.getFullYear(), d.getMonth() + 1, 1));
 }
 
 function renderSubsSummary() {
@@ -1983,8 +2049,8 @@ function renderSubs() {
   const active = DB.subs.filter(s => s.active);
   $('#subsMonthly').textContent = money(active.reduce((n, s) => n + monthlyOf(s), 0));
   $('#subsYearly').textContent = money(active.reduce((n, s) => n + (s.cycle === '年' ? s.amount : s.amount * 12), 0));
-  const skipBox = subEditing === 'new' && subDraft && isSubBillingToday(subDraft)
-    ? '<label class="check sub-skip-today"><input type="checkbox" ' + f('s', 'skipToday') + (subDraft.skipToday ? ' checked' : '') + '>本期已扣款，從下期開始自動記</label>' : '';
+  const skipBox = subEditing === 'new' && subDraft && isSubBillingThisMonth(subDraft)
+    ? '<label class="check sub-skip-today"><input type="checkbox" ' + f('s', 'skipToday') + (subDraft.skipToday ? ' checked' : '') + '>本月已扣款，從下期開始自動記</label>' : '';
   $('#subEditor').innerHTML = subEditing ? '<div class="card">' + subFields(subDraft, 's') + skipBox +
     '<div class="actions">' + (subEditing !== 'new' ? '<button class="btn small danger" data-sub-del>刪除</button>' : '') +
     '<button class="btn small" data-sub-cancel>取消</button><button class="btn small primary" data-sub-save>儲存</button></div></div>' : '';
@@ -1992,7 +2058,7 @@ function renderSubs() {
   $('#subsList').innerHTML = list.length ? '<ul class="list">' + list.map(s => {
     const nb = s.active ? nextBilling(s) : '';
     return '<li class="sub-item' + (s.active ? '' : ' paused') + '">' +
-      '<span class="ico" style="background:' + catColor(s.category) + '">' + catIcon(s.category) + '</span>' +
+      brandIco(s.name, s.category) +
       '<div class="main" data-sub-edit="' + esc(s.id) + '" style="cursor:pointer"><div class="t">' + esc(s.name) + '</div>' +
       '<div class="sub">' + (s.cycle === '年' ? '每年 ' + s.month + '/' + s.day : '每月 ' + s.day + ' 號') + ' · ' + esc(s.payment) +
       (s.active ? '｜下次 ' + dayLabel(nb) : '｜已暫停') + (s.remindDays ? '｜前 ' + s.remindDays + ' 天提醒' : '') + '</div></div>' +
@@ -2037,7 +2103,7 @@ $('#view-subs').addEventListener('click', async e => {
     if (err) { toast(err); return; }
     t.disabled = true;
     const fields = { name: subDraft.name.trim(), amount: subDraft.amount, cycle: subDraft.cycle, day: subDraft.day, month: subDraft.cycle === '年' ? (subDraft.month || new Date().getMonth() + 1) : null, category: subDraft.category, payment: subDraft.payment, remindDays: subDraft.remindDays || 0 };
-    if (subEditing === 'new' && subDraft.skipToday && isSubBillingToday(subDraft)) fields.startDate = addDays(today(), 1);
+    if (subEditing === 'new' && subDraft.skipToday && isSubBillingThisMonth(subDraft)) fields.startDate = nextMonthFirst();
     await saveSub(fields, subEditing === 'new' ? null : subEditing);
     toast(subEditing === 'new' ? '✅ 已新增訂閱' : '✅ 已更新，之後的扣款照新設定');
     subEditing = null; renderSubs();
@@ -2203,12 +2269,28 @@ $('#clearLearned').addEventListener('click', async () => {
   LS.set('learned', {}); toast('已清除分類記憶');
 });
 
-/* ---------- 分類管理 ---------- */
+/* ---------- 分類管理（含調整順序） ---------- */
+const catSortMode = { expense: false, income: false };
 function renderCatEditor() {
-  const chips = list => list.map(c => '<span class="chip"><i style="background:' + catColor(c) + '"></i>' + esc(c) +
-    '<button data-del-cat="' + esc(c) + '" aria-label="刪除' + esc(c) + '">×</button></span>').join('');
-  $('#catsExpense').innerHTML = chips(categories.expense);
-  $('#catsIncome').innerHTML = chips(categories.income);
+  ['expense', 'income'].forEach(kind => {
+    const box = kind === 'expense' ? $('#catsExpense') : $('#catsIncome');
+    const btn = document.querySelector('[data-cat-sort="' + kind + '"]');
+    const sorting = catSortMode[kind];
+    if (btn) btn.textContent = sorting ? '完成' : '調整順序';
+    box.className = sorting ? 'cat-sort-list' : 'chips';
+    const list = categories[kind];
+    if (sorting) {
+      box.innerHTML = list.map((c, idx) =>
+        '<div class="cat-sort-row"><i style="background:' + catColor(c) + '"></i><span>' + esc(c) + '</span>' +
+        '<div class="cat-sort-btns">' +
+        '<button type="button" class="sort-btn" data-move-kind="' + kind + '" data-move-idx="' + idx + '" data-move-dir="-1" aria-label="上移"' + (idx === 0 ? ' disabled' : '') + '>↑</button>' +
+        '<button type="button" class="sort-btn" data-move-kind="' + kind + '" data-move-idx="' + idx + '" data-move-dir="1" aria-label="下移"' + (idx === list.length - 1 ? ' disabled' : '') + '>↓</button>' +
+        '</div></div>').join('');
+    } else {
+      box.innerHTML = list.map(c => '<span class="chip"><i style="background:' + catColor(c) + '"></i>' + esc(c) +
+        '<button data-del-cat="' + esc(c) + '" aria-label="刪除' + esc(c) + '">×</button></span>').join('');
+    }
+  });
 }
 function applyCategories(next) {
   categories = { expense: next.expense.slice(), income: next.income.slice() };
@@ -2225,7 +2307,27 @@ async function syncCategories() {
   if (isDemo()) return;
   try { const c = await api('categories'); if (JSON.stringify(c) !== JSON.stringify(categories)) applyCategories(c); } catch (e) { /* 離線沿用手機上的分類 */ }
 }
+let catSaveTimer;
 $('#view-settings').addEventListener('click', async e => {
+  const sortToggle = e.target.closest('[data-cat-sort]');
+  if (sortToggle) {
+    const kind = sortToggle.dataset.catSort;
+    catSortMode[kind] = !catSortMode[kind];
+    renderCatEditor();
+    return;
+  }
+  const move = e.target.closest('[data-move-dir]');
+  if (move && !move.disabled) {
+    const kind = move.dataset.moveKind, idx = Number(move.dataset.moveIdx), dir = Number(move.dataset.moveDir);
+    const target = idx + dir;
+    if (target < 0 || target >= categories[kind].length) return;
+    const next = { expense: categories.expense.slice(), income: categories.income.slice() };
+    const tmp = next[kind][idx]; next[kind][idx] = next[kind][target]; next[kind][target] = tmp;
+    applyCategories(next);
+    clearTimeout(catSaveTimer);
+    catSaveTimer = setTimeout(() => { saveCategories(categories); }, 450);
+    return;
+  }
   const del = e.target.closest('[data-del-cat]');
   if (del) {
     const name = del.dataset.delCat;
@@ -2292,6 +2394,10 @@ document.addEventListener('visibilitychange', () => {
 });
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+
+// 鎖定整站防雙指縮放與連點放大
+document.addEventListener('gesturestart', e => e.preventDefault());
+document.addEventListener('touchstart', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 
 (async function start() {
   document.querySelectorAll('.app-version').forEach(el => { el.textContent = APP_VERSION; });
