@@ -873,3 +873,12 @@ details.panel.collapsible[open] summary::after { transform: rotate(-135deg) tran
 .loan-total:empty { display: none; }
 .loan-total b { color: var(--accent); font-size: 16px; }
 .payby-tag { font-style: normal; font-size: 11.5px; font-weight: 700; color: #7d6a8a; background: rgba(125, 106, 138, .13); border-radius: 99px; padding: 2px 8px; margin-left: 6px; }
+/* 1.20 借出依人合併 */
+.loan-card.person .loan-top, .loan-card.person .loan-meta { cursor: pointer; }
+.loan-meta .more { color: var(--accent); font-weight: 600; }
+.person-detail { margin-top: 10px; padding: 4px 12px 6px; background: #f6f0e8; border-radius: 12px; }
+.pd-title { font-size: 12px; font-weight: 700; color: var(--muted); margin: 8px 0 0; }
+.person-detail .lend-hist li { font-size: 13.5px; padding: 7px 0; }
+.person-detail .lend-hist li[data-loan-edit] { cursor: pointer; }
+.person-detail .lend-hist li b.neg { color: var(--ink); }
+.person-detail .lend-hist li em { font-style: normal; font-size: 12px; color: var(--muted); min-width: 64px; text-align: right; }

@@ -487,7 +487,11 @@ COLLECTIONS.loans = {
       amount: Math.abs(Number(r.amount)) || 0, payDay: n(r.payDay, 31), total: n(r.total, 600),
       startMonth: /^\d{4}-\d{2}$/.test(r.startMonth || '') ? r.startMonth : '',
       myTotal: n(r.myTotal, 600), myPaid: n(r.myPaid, 600), nextDue: ymd(r.nextDue), repaid: Math.abs(Number(r.repaid)) || 0,
-      history: (Array.isArray(r.history) ? r.history : []).slice(0, 500).map(h => ({ date: ymd(h.date), amount: Math.abs(Number(h.amount)) || 0 })),
+      history: (Array.isArray(r.history) ? r.history : []).slice(0, 500).map(h => {
+        const o = { date: ymd(h.date), amount: Math.abs(Number(h.amount)) || 0 };
+        if (h.rid) o.rid = String(h.rid).slice(0, 40); // 同一次還款分攤到多筆時的共同編號
+        return o;
+      }),
       date: ymd(r.date), note: String(r.note || '').slice(0, 200), payBy: String(r.payBy || '').trim().slice(0, 20),
       updatedAt: Number(r.updatedAt) || Date.now()
     };

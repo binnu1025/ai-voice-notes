@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.19';
+const APP_VERSION = '1.20';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -2326,21 +2326,68 @@ function lendCard(l) {
     '</div>';
 }
 
+/* ---------- 借出：同一個人合併成一張卡 ---------- */
+const personKey = n => String(n || '').trim();
+const openPeople = new Set();
+function lendGroups(lends) {
+  const map = new Map();
+  lends.forEach(l => {
+    const k = personKey(l.name);
+    if (!map.has(k)) map.set(k, { name: k, items: [], lent: 0, repaid: 0, owed: 0, last: '' });
+    const g = map.get(k);
+    g.items.push(l); g.lent += l.amount || 0; g.repaid += Math.min(l.repaid || 0, l.amount || 0); g.owed += lendRemain(l);
+    if ((l.date || '') > g.last) g.last = l.date || '';
+  });
+  map.forEach(g => g.items.sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.updatedAt || 0) - (b.updatedAt || 0)));
+  return [...map.values()].sort((a, b) => b.owed - a.owed || b.last.localeCompare(a.last));
+}
+// 同一次還款（rid 相同）合併成一行；舊資料沒有 rid 就各自一行
+function personRepays(g) {
+  const m = new Map();
+  g.items.forEach(l => (l.history || []).forEach((h, i) => {
+    const k = h.rid || (l.id + '#' + i);
+    const r = m.get(k) || { date: h.date || '', amount: 0 };
+    r.amount += Number(h.amount) || 0; m.set(k, r);
+  }));
+  return [...m.values()].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+}
+function personCard(g) {
+  const pct = g.lent ? Math.min(100, g.repaid / g.lent * 100) : 0, open = openPeople.has(g.name);
+  const reps = personRepays(g);
+  return '<div class="loan-card person' + (g.owed ? '' : ' done') + (open ? ' open' : '') + '">' +
+    '<div class="loan-top" data-person-toggle="' + esc(g.name) + '"><span class="ico" style="background:#b98b73">' + icon('hand') + '</span>' +
+    '<div class="main"><div class="t">' + esc(g.name) + '</div><div class="sub">借了 ' + g.items.length + ' 筆・共 ' + money(g.lent) + '</div></div>' +
+    '<div class="loan-right">' + (g.owed ? '<b>' + money(g.owed) + '</b><span>還欠我</span>' : '<b class="pos">已還清</b>') + '</div></div>' +
+    '<div class="loan-bar"><i style="width:' + pct.toFixed(1) + '%;background:#b98b73"></i></div>' +
+    '<div class="loan-meta" data-person-toggle="' + esc(g.name) + '"><span>已還 ' + money(g.repaid) + (reps.length ? '（' + reps.length + ' 次）' : '') + '</span>' +
+    '<span class="more">' + (open ? '收起 ▲' : '明細 ▼') + '</span></div>' +
+    (open ? '<div class="person-detail"><div class="pd-title">借出明細</div><ul class="lend-hist">' +
+      g.items.map(l => '<li data-loan-edit="' + esc(l.id) + '"><span>' + (l.date ? dayLabel(l.date) : '') + (l.note ? '・' + esc(l.note) : '') + '</span>' +
+        '<b class="' + (lendRemain(l) ? 'neg' : '') + '">' + money(l.amount) + '</b><em>' + (lendRemain(l) ? (l.repaid ? '還欠 ' + money(lendRemain(l)) : '未還') : '已還清') + '</em></li>').join('') + '</ul>' +
+      (reps.length ? '<div class="pd-title">還款紀錄</div><ul class="lend-hist">' +
+        reps.map(r => '<li><span>' + (r.date ? dayLabel(r.date) : '') + '</span><b>' + money(r.amount) + '</b></li>').join('') + '</ul>' : '') +
+      '</div>' : '') +
+    '<div class="loan-actions"><button class="btn small" data-lend-more="' + esc(g.name) + '" type="button">再借一筆</button>' +
+    (g.owed ? '<button class="btn small primary" data-person-repay="' + esc(g.name) + '" type="button">收到還款</button>' : '') + '</div>' +
+    '</div>';
+}
+
 function renderLoans() {
   const loans = DB.loans.filter(l => l.kind === 'loan'), lends = DB.loans.filter(l => l.kind === 'lend');
   const activeLoans = loans.filter(l => !loanCalc(l).allDone)
     .sort((a, b) => (loanCalc(a).myRemain ? 0 : 1) - (loanCalc(b).myRemain ? 0 : 1) || (a.nextDue || '9').localeCompare(b.nextDue || '9'));
-  const activeLends = lends.filter(l => lendRemain(l) > 0).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-  const doneList = loans.filter(l => loanCalc(l).allDone).concat(lends.filter(l => !lendRemain(l)));
+  const activeLends = lends.filter(l => lendRemain(l) > 0);
+  const groups = lendGroups(lends), activeGroups = groups.filter(g => g.owed > 0), doneGroups = groups.filter(g => !g.owed);
+  const doneLoans = loans.filter(l => loanCalc(l).allDone);
   $('#loanRemain').textContent = money(activeLoans.reduce((s, l) => s + loanCalc(l).myRemainAmt, 0));
   $('#loanMonthly').textContent = money(activeLoans.filter(l => loanCalc(l).myRemain).reduce((s, l) => s + (l.amount || 0), 0));
   const whole = activeLoans.reduce((s, l) => { const c = loanCalc(l); return s + (c.wholeRemainAmt != null ? c.wholeRemainAmt : c.myRemainAmt); }, 0);
   $('#loanWholeTotal').innerHTML = activeLoans.some(l => loanCalc(l).wholeRemain != null) ? '所有貸款整筆加起來還欠 <b>' + money(whole) + '</b>' : '';
   $('#lendRemain').textContent = money(activeLends.reduce((s, l) => s + lendRemain(l), 0));
   $('#loanList').innerHTML = activeLoans.length ? activeLoans.map(loanCard).join('') : '<p class="empty">還沒有貸款，按右上「新增」</p>';
-  $('#lendList').innerHTML = activeLends.length ? activeLends.map(lendCard).join('') : '<p class="empty">沒有人欠你錢 👍</p>';
-  $('#loanDoneList').innerHTML = doneList.length ? '<div class="section-head"><h2>已結清</h2></div>' +
-    doneList.map(l => l.kind === 'lend' ? lendCard(l) : loanCard(l)).join('') : '';
+  $('#lendList').innerHTML = activeGroups.length ? activeGroups.map(personCard).join('') : '<p class="empty">沒有人欠你錢 👍</p>';
+  $('#loanDoneList').innerHTML = doneLoans.length || doneGroups.length ? '<div class="section-head"><h2>已結清</h2></div>' +
+    doneLoans.map(loanCard).join('') + doneGroups.map(personCard).join('') : '';
   renderLoansSummary();
 }
 
@@ -2355,6 +2402,7 @@ function openLoanSheet(rec) {
   $('#lnNote').value = loanSheet.note || '';
   if (isLend) {
     $('#ldName').value = loanSheet.name || ''; $('#ldAmount').value = loanSheet.amount || ''; $('#ldDate').value = loanSheet.date || today();
+    $('#ldNames').innerHTML = [...new Set(DB.loans.filter(x => x.kind === 'lend').map(x => personKey(x.name)).filter(Boolean))].map(n => '<option value="' + esc(n) + '">').join('');
     renderLendHistory();
   } else {
     $('#lnName').value = loanSheet.name || ''; $('#lnType').value = loanSheet.loanType || '車貸';
@@ -2375,7 +2423,7 @@ function readLoanForm() {
   const r = loanSheet;
   r.note = $('#lnNote').value.trim();
   if (r.kind === 'lend') {
-    r.name = $('#ldName').value.trim(); r.amount = numVal('#ldAmount'); r.date = $('#ldDate').value || today();
+    r.name = personKey($('#ldName').value); r.amount = numVal('#ldAmount'); r.date = $('#ldDate').value || today();
     r.repaid = (r.history || []).reduce((s, h) => s + (Number(h.amount) || 0), 0);
   } else {
     r.name = $('#lnName').value.trim(); r.loanType = $('#lnType').value; r.amount = numVal('#lnAmount');
@@ -2465,6 +2513,45 @@ $('#view-loans').addEventListener('click', async e => {
     l.nextDue = c.myRemain - 1 > 0 ? addMonthsKeepDay(l.nextDue || defaultNextDue(l.payDay), 1, l.payDay) : '';
     saveLoan(l); renderLoans();
     toast(c.myRemain - 1 > 0 ? '✅ 已繳第 ' + l.myPaid + ' 期，還剩 ' + (c.myRemain - 1) + ' 期' : '🎉 「' + l.name + '」我的部分付完了！', 3000);
+    return;
+  }
+  const more = e.target.closest('[data-lend-more]');
+  if (more) {
+    openLoanSheet({ id: uid('L'), kind: 'lend', name: more.dataset.lendMore, amount: 0, date: today(), repaid: 0, history: [], note: '' });
+    setTimeout(() => $('#ldAmount').focus(), 50);
+    return;
+  }
+  const prep = e.target.closest('[data-person-repay]');
+  if (prep) {
+    const name = prep.dataset.personRepay;
+    const g = lendGroups(DB.loans.filter(x => x.kind === 'lend')).find(x => x.name === name);
+    if (!g || !g.owed) return;
+    const v = await ask({ title: name + ' 還錢了', message: '總共還欠 ' + money(g.owed) + '。這次還了多少？只還一部分也可以，會從最早借的那筆開始抵。', icon: 'hand', ok: '記下',
+      input: { value: '', placeholder: '例如 2000', prefix: '$', numeric: true } });
+    if (v == null) return;
+    let n = Math.round(Number(String(v).replace(/[^\d.]/g, '')) || 0);
+    if (!(n > 0)) { toast('請輸入金額'); return; }
+    const extra = Math.max(0, n - g.owed); n -= extra;
+    const rid = uid('R'), d = today();
+    let left = n;
+    g.items.forEach(l => {
+      const rem = lendRemain(l);
+      if (!left || !rem) return;
+      const pay = Math.min(rem, left); left -= pay;
+      l.history = (l.history || []).concat([{ date: d, amount: pay, rid }]);
+      l.repaid = l.history.reduce((s, h) => s + (Number(h.amount) || 0), 0);
+      saveLoan(l);
+    });
+    renderLoans();
+    const owed = g.owed - n;
+    toast((owed ? '✅ 已記下 ' + money(n) + '，' + name + '還欠 ' + money(owed) : '🎉 ' + name + ' 全部還清了') + (extra ? '（多出的 ' + money(extra) + ' 沒有記）' : ''), 3500);
+    return;
+  }
+  const tog = e.target.closest('[data-person-toggle]');
+  if (tog) {
+    const k = tog.dataset.personToggle;
+    if (openPeople.has(k)) openPeople.delete(k); else openPeople.add(k);
+    renderLoans();
     return;
   }
   const rep = e.target.closest('[data-lend-repay]');
