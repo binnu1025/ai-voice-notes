@@ -1,7 +1,7 @@
 # 交班手冊：語音記事 PWA
 
 這份手冊寫給接手的 AI 開發工具（例如 Antigravity）或工程師，讀完就能安全地修改與發布。
-最後更新：2026-12-07，目前版本 **1.17**（下一次改前端請升到 **1.18**、`?v=28`、`voice-notes-v28`）。
+最後更新：2026-12-07，目前版本 **1.18**（下一次改前端請升到 **1.19**、`?v=29`、`voice-notes-v29`）。
 
 ---
 
@@ -51,7 +51,7 @@ Google Apps Script 網頁應用程式（backend/Code.js）
 ## 4. ⚠️ 必守規則（違反會出事）
 
 1. **每次改前端都要升版本**，四個地方一起改：
-   - `docs/app.js` 開頭的 `APP_VERSION`（每次 +0.01，例如 1.17 → 1.18）
+   - `docs/app.js` 開頭的 `APP_VERSION`（每次 +0.01，例如 1.18 → 1.19）
    - `docs/index.html` 裡所有 `?v=N`（style.css、parser.js、app.js、manifest.webmanifest）
    - `docs/sw.js` 的 `CACHE = 'voice-notes-vN'` 和 `SHELL` 裡的 `?v=N`（N 與 index.html 相同，每次 +1，下次為 `27`）
    - `README.md` 的「版本紀錄」加一行
@@ -116,7 +116,7 @@ clasp deploy -i <既有的部署ID> --description "說明"
 - **AI 呼叫注意**：前後端皆使用 `gemini-2.5-flash`／`gemini-2.5-flash-lite` 與純 JSON 模式（`responseMimeType: 'application/json'`，**不要加複雜 `responseSchema`**，曾觸發 HTTP 400 `Request contains an invalid argument.`）；送出 `thinkingConfig` 遇任何 400 會自動降級重試至無 `thinkingConfig`，並自動切換備用模型。
 - **同步**（`sync` action）：手機送出 outbox（新增／修改／刪除），後端以 `updatedAt` 決定誰新（後寫者勝），回傳 `since` 之後的變更。`since = -1` 代表全量（「從試算表還原」）。
 - 試算表分頁：`記帳`、`訂閱`、`貸款借出`、`_刪除紀錄`（隱藏）。表頭會自動補欄位，分頁第一次同步時自動建立。
-- **貸款／借出**（collection `loans`，1.17）：**不會進記帳、不算進本月支出**（使用者明確要求，只追蹤進度）。入口**藏在右上角漢堡選單**（使用者不想被旁人隨意看到），記帳頁不放卡片。欄位：`id, kind('loan'|'lend'), name, loanType(車貸/機車貸/信貸/房貸/其他), amount(每月), payDay, total(整筆期數), startMonth(YYYY-MM), myTotal(我負責期數), myPaid(我已付期數), nextDue, repaid, history[{date,amount}], date, note, updatedAt`。分兩層：整筆貸款（total + startMonth 算出何時還清）與「我負責的部分」（myTotal/myPaid，使用者和家人分攤車貸、機車貸）。使用者自己按「已繳這期」才 +1，不自動扣。借出用「收到還款」記每次還多少。
+- **貸款／借出**（collection `loans`，1.17）：**不會進記帳、不算進本月支出**（使用者明確要求，只追蹤進度）。入口**藏在右上角漢堡選單**（使用者不想被旁人隨意看到），記帳頁不放卡片。欄位：`id, kind('loan'|'lend'), name, loanType(車貸/機車貸/信貸/房貸/其他), amount(每月), payDay, total(整筆期數), startMonth(YYYY-MM), myTotal(我負責期數), myPaid(我已付期數), nextDue, repaid, history[{date,amount}], date, note, updatedAt`。分兩層：整筆貸款（total + startMonth 算出何時還清）與「我負責的部分」（myTotal/myPaid，使用者和家人分攤車貸、機車貸）。使用者自己按「已繳這期」才 +1，不自動扣。借出用「收到還款」記每次還多少。1.18：我的部分付完但整筆未清時仍留在清單、標「我的已付完」並顯示整筆還欠（剩餘期數 × 月付）；整筆也清了才進「已結清」。
 - **重複待辦**（1.17）：Google Tasks 備註加 `[repeat:day|week|month|year]`；`completeTodo_` 完成時自動新增下一次（月底日會自動夾到該月最後一天）。`parser.js` 認得「每天／每週X／每個月N號／每年」，沒金額時當待辦。
 - **待辦**存在 Google Tasks，備註裡用 `[time:HH:mm]`、`[cal:<日曆事件ID>]` 標記提醒時間與對應的日曆事件。
 - **分類**可在設定頁增刪，存在 Apps Script 屬性 `CATEGORIES`，手機也有一份快取。

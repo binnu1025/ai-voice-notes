@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#f3efe9">
   <title>語音記事</title>
-  <link rel="manifest" href="manifest.webmanifest?v=27">
-  <link rel="icon" href="icons/cat-app-192.png?v=27">
-  <link rel="apple-touch-icon" href="icons/cat-app-192.png?v=27">
-  <link rel="stylesheet" href="style.css?v=27">
+  <link rel="manifest" href="manifest.webmanifest?v=28">
+  <link rel="icon" href="icons/cat-app-192.png?v=28">
+  <link rel="apple-touch-icon" href="icons/cat-app-192.png?v=28">
+  <link rel="stylesheet" href="style.css?v=28">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -227,6 +227,7 @@
         <div><span>每月要付</span><b id="loanMonthly">$0</b></div>
         <div><span>別人欠我</span><b id="lendRemain">$0</b></div>
       </div>
+      <p class="loan-total" id="loanWholeTotal"></p>
       <p class="hint">這裡只記進度，不會記進記帳。每期繳完按「已繳這期」，就會更新還剩幾期。</p>
       <div class="section-head"><h2>貸款</h2>
         <button class="text-btn" data-loan-add="loan"><svg><use href="#i-plus"/></svg>新增</button>
@@ -542,7 +543,7 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script src="parser.js?v=27"></script>
-  <script src="app.js?v=27"></script>
+  <script src="parser.js?v=28"></script>
+  <script src="app.js?v=28"></script>
 </body>
 </html>

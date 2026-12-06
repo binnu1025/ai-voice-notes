@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.17';
+const APP_VERSION = '1.18';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -2249,7 +2249,9 @@ function loanCalc(l) {
   return {
     myTotal, myRemain, myRemainAmt: myRemain * (l.amount || 0), myFinish,
     pct: myTotal ? Math.min(100, (l.myPaid || 0) / myTotal * 100) : 0,
-    overdue: !!(myRemain && l.nextDue && l.nextDue < today()), wholeRemain, wholeEnd
+    overdue: !!(myRemain && l.nextDue && l.nextDue < today()), wholeRemain, wholeEnd,
+    wholeRemainAmt: wholeRemain != null ? wholeRemain * (l.amount || 0) : null,
+    allDone: !myRemain && !wholeRemain // 我的部分付完，且整筆也還清（或沒填整筆資料）
   };
 }
 const lendRemain = l => Math.max(0, (l.amount || 0) - (l.repaid || 0));
@@ -2278,16 +2280,18 @@ function renderLoansSummary() {
 
 function loanCard(l) {
   const c = loanCalc(l), color = LOAN_COLOR[l.loanType] || LOAN_COLOR.其他;
-  const done = !c.myRemain;
-  return '<div class="loan-card' + (c.overdue ? ' overdue' : '') + (done ? ' done' : '') + '" data-loan-edit="' + esc(l.id) + '">' +
+  const done = !c.myRemain, shared = !!(l.myTotal && l.myTotal !== l.total);
+  return '<div class="loan-card' + (c.overdue ? ' overdue' : '') + (c.allDone ? ' done' : '') + '" data-loan-edit="' + esc(l.id) + '">' +
     '<div class="loan-top"><span class="ico" style="background:' + color + '">' + icon(loanIcon(l)) + '</span>' +
     '<div class="main"><div class="t">' + esc(l.name) + '</div><div class="sub">' + esc(l.loanType || '貸款') + '・每月 ' + money(l.amount) + (l.payDay ? '・' + l.payDay + ' 號扣款' : '') + '</div></div>' +
-    '<div class="loan-right">' + (done ? '<b class="pos">已付完</b>' : '<b>' + money(c.myRemainAmt) + '</b><span>我還要付</span>') + '</div></div>' +
+    '<div class="loan-right">' + (c.allDone ? '<b class="pos">已還清</b>'
+      : done ? '<b>' + money(c.wholeRemainAmt) + '</b><span>整筆還欠</span>'
+      : '<b>' + money(c.myRemainAmt) + '</b><span>我還要付</span>') + '</div></div>' +
     '<div class="loan-bar"><i style="width:' + c.pct.toFixed(1) + '%;background:' + color + '"></i></div>' +
-    '<div class="loan-meta"><span>已付 ' + (l.myPaid || 0) + ' / ' + c.myTotal + ' 期' + (done ? '' : '・還剩 <b>' + c.myRemain + '</b> 期') + '</span>' +
+    '<div class="loan-meta"><span>' + (shared ? '我的部分 ' : '') + '已付 ' + (l.myPaid || 0) + ' / ' + c.myTotal + ' 期' + (done ? '<em class="paid-tag">' + (shared ? '我的已付完' : '已付完') + '</em>' : '・還剩 <b>' + c.myRemain + '</b> 期') + '</span>' +
     (c.myFinish ? '<span>預計 ' + ymLabel(c.myFinish) + ' 付完</span>' : '') + '</div>' +
-    (c.wholeRemain != null && (l.myTotal && l.myTotal !== l.total) ? '<div class="loan-whole">整筆貸款：還剩 ' + c.wholeRemain + ' 期，' + ymLabel(c.wholeEnd) + ' 還清' + '</div>'
-      : c.wholeRemain != null ? '<div class="loan-whole">整筆貸款 ' + ymLabel(c.wholeEnd) + ' 還清</div>' : '') +
+    (c.wholeRemain && shared ? '<div class="loan-whole">整筆貸款：還欠 <b>' + money(c.wholeRemainAmt) + '</b>・剩 ' + c.wholeRemain + ' 期，' + ymLabel(c.wholeEnd) + ' 還清</div>'
+      : c.wholeRemain ? '<div class="loan-whole">' + ymLabel(c.wholeEnd) + ' 還清</div>' : '') +
     (done ? '' : '<div class="loan-actions"><span class="due' + (c.overdue ? ' late' : '') + '">' +
       (l.nextDue ? (c.overdue ? dayLabel(l.nextDue) + ' 已到期，繳了記得按' : '下次 ' + dayLabel(l.nextDue)) : '') + '</span>' +
       '<button class="btn small primary" data-loan-pay="' + esc(l.id) + '" type="button">已繳這期</button></div>') +
@@ -2309,11 +2313,14 @@ function lendCard(l) {
 
 function renderLoans() {
   const loans = DB.loans.filter(l => l.kind === 'loan'), lends = DB.loans.filter(l => l.kind === 'lend');
-  const activeLoans = loans.filter(l => loanCalc(l).myRemain > 0).sort((a, b) => (a.nextDue || '9').localeCompare(b.nextDue || '9'));
+  const activeLoans = loans.filter(l => !loanCalc(l).allDone)
+    .sort((a, b) => (loanCalc(a).myRemain ? 0 : 1) - (loanCalc(b).myRemain ? 0 : 1) || (a.nextDue || '9').localeCompare(b.nextDue || '9'));
   const activeLends = lends.filter(l => lendRemain(l) > 0).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-  const doneList = loans.filter(l => !loanCalc(l).myRemain).concat(lends.filter(l => !lendRemain(l)));
+  const doneList = loans.filter(l => loanCalc(l).allDone).concat(lends.filter(l => !lendRemain(l)));
   $('#loanRemain').textContent = money(activeLoans.reduce((s, l) => s + loanCalc(l).myRemainAmt, 0));
-  $('#loanMonthly').textContent = money(activeLoans.reduce((s, l) => s + (l.amount || 0), 0));
+  $('#loanMonthly').textContent = money(activeLoans.filter(l => loanCalc(l).myRemain).reduce((s, l) => s + (l.amount || 0), 0));
+  const whole = activeLoans.reduce((s, l) => { const c = loanCalc(l); return s + (c.wholeRemainAmt != null ? c.wholeRemainAmt : c.myRemainAmt); }, 0);
+  $('#loanWholeTotal').innerHTML = activeLoans.some(l => loanCalc(l).wholeRemain != null) ? '所有貸款整筆加起來還欠 <b>' + money(whole) + '</b>' : '';
   $('#lendRemain').textContent = money(activeLends.reduce((s, l) => s + lendRemain(l), 0));
   $('#loanList').innerHTML = activeLoans.length ? activeLoans.map(loanCard).join('') : '<p class="empty">還沒有貸款，按右上「新增」</p>';
   $('#lendList').innerHTML = activeLends.length ? activeLends.map(lendCard).join('') : '<p class="empty">沒有人欠你錢 👍</p>';
@@ -2366,7 +2373,7 @@ function updateLoanPreview() {
   const r = readLoanForm(), c = loanCalc(r);
   $('#lnPreview').innerHTML = r.amount && c.myTotal
     ? '我還要付 <b>' + c.myRemain + '</b> 期，共 <b>' + money(c.myRemainAmt) + '</b>' + (c.myFinish ? '，預計 ' + ymLabel(c.myFinish) + ' 付完' : '') +
-      (c.wholeRemain != null ? '。整筆貸款 ' + ymLabel(c.wholeEnd) + ' 還清' : '') + '。'
+      (c.wholeRemain != null ? '。整筆貸款還欠 <b>' + money(c.wholeRemainAmt) + '</b>（剩 ' + c.wholeRemain + ' 期），' + ymLabel(c.wholeEnd) + ' 還清' : '') + '。'
     : '填入月付金和期數，這裡會算出還要付多少。';
 }
 ['#lnAmount', '#lnPayDay', '#lnNextDue', '#lnTotal', '#lnStart', '#lnMyTotal', '#lnMyPaid'].forEach(s => $(s).addEventListener('input', updateLoanPreview));
