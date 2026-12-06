@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.05';
+const APP_VERSION = '1.06';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -614,7 +614,31 @@ function normalizeAiItem(it) {
   return null;
 }
 
-class AiError extends Error { constructor(msg, code) { super(msg); this.code = code; } }
+class AiError extends Error { constructor(msg, code, body) { super(msg); this.code = code; this.body = body || ''; } }
+
+/* 免費額度：每個模型各自計算，分「每分鐘」和「每天」兩種。
+   用完的模型先記下來暫停使用，改用另一個模型，不浪費次數 */
+const quotaOut = () => LS.get('quotaOut', {});
+function markQuota(model, body) {
+  const perDay = /PerDay|per.?day/i.test(body);
+  let until;
+  if (perDay) { // 每日額度在美西午夜（台灣約下午 3～4 點）重置
+    const d = new Date(); d.setHours(16, 0, 0, 0); if (d <= new Date()) d.setDate(d.getDate() + 1); until = d.getTime();
+  } else {
+    const m = String(body).match(/"retryDelay"\s*:\s*"(\d+)/);
+    until = Date.now() + ((m ? Number(m[1]) : 60) + 2) * 1000;
+  }
+  const q = quotaOut(); q[model] = { until, perDay }; LS.set('quotaOut', q);
+}
+const quotaOk = model => { const q = quotaOut()[model]; return !q || q.until < Date.now(); };
+function quotaMsg() {
+  const q = quotaOut(), list = Object.keys(q).filter(m => q[m].until > Date.now());
+  if (!list.length) return 'Gemini 免費額度暫時用完，請過一分鐘再試';
+  const soon = Math.min(...list.map(m => q[m].until)), anyMin = list.some(m => !q[m].perDay);
+  if (anyMin) return 'Gemini 每分鐘次數用完了，約 ' + Math.max(1, Math.ceil((soon - Date.now()) / 1000)) + ' 秒後再試';
+  const t = new Date(soon);
+  return '今天的 Gemini 免費次數已用完，' + pad(t.getHours()) + ':' + pad(t.getMinutes()) + ' 後會恢復。這段時間可以先用打字或 ＋ 手動記帳';
+}
 const THINK = { budget: { thinkingBudget: 0 }, level: { thinkingLevel: 'minimal' }, none: null };
 
 /** 串流呼叫一個模型；onText 會收到目前累積的文字 */
@@ -635,7 +659,7 @@ async function streamModel(model, parts, onText) {
       const body = await res.text();
       if (res.status === 400 && /thinking/i.test(body) && i < order.length - 1) continue;
       let msg = body; try { msg = JSON.parse(body).error.message; } catch (e) { /* 保留原文 */ }
-      throw new AiError(msg.slice(0, 200), res.status);
+      throw new AiError(msg.slice(0, 200), res.status, body);
     }
     if (!known) { aiCfg.think = aiCfg.think || {}; aiCfg.think[model] = order[i]; LS.set('ai', aiCfg); }
     const reader = res.body.getReader(), dec = new TextDecoder();
@@ -675,17 +699,30 @@ async function directParse(payload) {
     } catch (e) { return null; }
   };
   const t0 = performance.now();
-  let model = aiCfg.model, got = null, fellBack = false;
-  if (LS.get('speed', 'fast') !== 'accurate' && aiCfg.fastModel && aiCfg.fastModel !== aiCfg.model) {
-    try { got = read(await streamModel(aiCfg.fastModel, parts, onText)); model = aiCfg.fastModel; }
-    catch (e) { if (e instanceof NetworkError || e.code === 429) throw e; got = null; }
-    if (!got || !got.items.length) { fellBack = true; got = null; }
+  const fast = aiCfg.fastModel || aiCfg.model, main = aiCfg.model;
+  let order = LS.get('speed', 'fast') === 'accurate' ? [main, fast] : [fast, main];
+  order = order.filter((m, i) => m && order.indexOf(m) === i);
+  const usable = order.filter(quotaOk);
+  if (!usable.length) throw new AiError(quotaMsg(), 429);
+  let got = null, model = usable[0], lastErr = null;
+  for (let i = 0; i < usable.length; i++) {
+    model = usable[i];
+    try {
+      got = read(await streamModel(model, parts, onText));
+      if (got) break; // 有解析出結果就停；聽不懂（items 空）也停，不再多花一次額度
+    } catch (e) {
+      if (e instanceof NetworkError) throw e;
+      lastErr = e;
+      if (e.code === 429) { markQuota(model, e.body); continue; } // 這個模型額度用完，換另一個
+      if (e.code === 400 || e.code === 403) throw e;
+    }
   }
   if (!got) {
-    model = aiCfg.model;
-    got = read(await streamModel(model, parts, onText));
-    if (!got) throw new Error('Gemini 回傳格式無法解讀，請再說一次');
+    if (lastErr && lastErr.code === 429) throw new AiError(quotaMsg(), 429);
+    if (lastErr) throw lastErr;
+    throw new Error('Gemini 回傳格式無法解讀，請再說一次');
   }
+  const fellBack = model !== order[0];
   const heard = payload.text || String(got.parsed.transcript || '').trim();
   return { text: heard, items: got.items, aiMs: performance.now() - t0, model, fellBack, direct: true,
     message: got.items.length ? '' : (got.parsed.message || (isAudio && !heard ? '沒有聽到內容，再說一次看看' : '聽不太懂，可以換個說法嗎？')) };
@@ -698,7 +735,7 @@ async function parseInput(payload) {
     try { return await directParse(payload); }
     catch (e) {
       if (e instanceof NetworkError) throw e;
-      if (e.code === 429) throw new Error('Gemini 免費額度暫時用完，請過一分鐘再試');
+      if (e.code === 429) throw new Error(e.message);
       if (e.code === 400 || e.code === 403) { aiCfg = null; LS.set('ai', null); } // 金鑰可能換了，下次重新取得
     }
   }
@@ -721,7 +758,7 @@ async function submitInput(payload) {
     const sec = ms => (ms / 1000).toFixed(1) + ' 秒';
     const total = performance.now() - t0;
     heardMeta = '共 ' + sec(total) + (res.aiMs != null ? (res.direct ? '（直連 AI）' : '（AI ' + sec(res.aiMs) + '、網路與伺服器 ' + sec(total - res.aiMs) + '）') : '') +
-      (res.model ? '｜' + (/lite/.test(res.model) ? '快速' : '精準') + (res.fellBack ? '（快速沒聽懂，已改用精準）' : '') : '');
+      (res.model ? '｜' + (/lite/.test(res.model) ? '快速' : '精準') + (res.fellBack ? '（原本的模型額度用完，已自動換另一個）' : '') : '');
     if (!res.items.length) { toast(res.message || '聽不太懂，可以換個說法嗎？', 3500); setMic('idle'); return; }
     heardText = res.text || payload.text || '';
     drafts = res.items;

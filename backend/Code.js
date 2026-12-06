@@ -182,7 +182,7 @@ function parse_(text, audio, mimeType, speed) {
   };
   const check = (r) => {
     const code = r.res.getResponseCode();
-    if (code === 429) throw new Error('Gemini 免費額度暫時用完，請過一分鐘再試');
+    if (code === 429) throw new Error(/PerDay/i.test(r.res.getContentText()) ? '今天的 Gemini 免費次數已用完，台灣時間下午 3～4 點後恢復' : 'Gemini 每分鐘次數用完了，請過一分鐘再試');
     if (code === 400 || code === 403) throw new Error('Gemini 金鑰或模型設定有問題（' + code + '）：' + shortErr_(r.res));
     if (code === 404) throw new Error('找不到 Gemini 模型「' + r.model + '」，請到設定頁換一個模型名稱');
     if (code >= 300) throw new Error('Gemini 回應錯誤（' + code + '）：' + shortErr_(r.res));
@@ -198,20 +198,19 @@ function parse_(text, audio, mimeType, speed) {
   };
 
   const t0 = Date.now();
-  let r, got = null, fellBack = false;
-  if (speed !== 'accurate' && FAST_MODEL !== mainModel) {
-    try {
-      r = callModel(FAST_MODEL);
-      if (r.res.getResponseCode() < 300) got = readItems(r);
-    } catch (e) { got = null; }
-    if (!got || !got.items.length) fellBack = true; // 快速模型沒解析出東西，改用精準模型再試一次
-  }
-  if (!got || !got.items.length) {
-    r = callModel(mainModel);
+  // 免費額度每個模型分開算：一個用完（429）就換另一個
+  let order = speed === 'accurate' ? [mainModel, FAST_MODEL] : [FAST_MODEL, mainModel];
+  order = order.filter((m, i) => order.indexOf(m) === i);
+  let r, got = null;
+  for (let i = 0; i < order.length; i++) {
+    r = callModel(order[i]);
+    if (r.res.getResponseCode() === 429 && i < order.length - 1) continue;
     check(r);
     got = readItems(r);
     if (!got) throw new Error('Gemini 回傳格式無法解讀，請再說一次');
+    break;
   }
+  const fellBack = r.model !== order[0];
   const aiMs = Date.now() - t0;
   const parsed = got.parsed, items = got.items, model = r.model;
   const heard = text || String(parsed.transcript || '').trim();
