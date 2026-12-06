@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.04';
+const APP_VERSION = '1.05';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -539,6 +539,172 @@ function encodeWav(chunks, inRate, outRate) {
 
 /* ================= 解析 → 確認卡片 ================= */
 let drafts = [];
+/* ================= 手機直連 Gemini（跳過後端，較快） ================= */
+// 金鑰只存在這支手機（localStorage），不會出現在 GitHub 上
+let aiCfg = LS.get('ai', null);
+async function loadAiConfig() {
+  if (isDemo()) return null;
+  try {
+    const c = await api('aiConfig');
+    aiCfg = c && c.key ? Object.assign({}, c, { think: Object.assign({}, (aiCfg && aiCfg.think) || {}, c.think) }) : null;
+    LS.set('ai', aiCfg);
+  } catch (e) { /* 後端舊版或離線：維持原本設定 */ }
+  return aiCfg;
+}
+
+function buildPrompt(text, isAudio) {
+  const cats = { expense: catsFor('支出'), income: catsFor('收入') };
+  const d = new Date();
+  return [
+    '你是記帳、行事曆與待辦助理。把使用者的' + (isAudio ? '錄音' : '輸入') + '內容拆解成一或多筆資料，只輸出 JSON。',
+    '現在時間：' + today() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + '（星期' + WEEK[d.getDay()] + '，台灣時區）。',
+    '',
+    '輸出格式：{"transcript":"' + (isAudio ? '錄音的逐字稿（繁體中文）' : '空字串') + '","items":[...],"message":"無法解析時給使用者的簡短說明，否則空字串"}',
+    '記帳：{"type":"expense","kind":"支出或收入","amount":數字,"category":"分類","payment":"付款方式","date":"YYYY-MM-DD","note":"簡短說明"}',
+    '行程：{"type":"event","title":"標題","date":"YYYY-MM-DD","allDay":true或false,"start":"HH:mm","end":"HH:mm","location":"地點或空字串","reminderMinutes":數字或null,"note":"補充或空字串"}',
+    '待辦：{"type":"todo","title":"要做的事","due":"YYYY-MM-DD 或空字串","dueTime":"HH:mm 或空字串","note":"補充或空字串"}',
+    '訂閱：{"type":"subscription","name":"名稱","amount":數字,"cycle":"月或年","day":扣款日1到31,"month":年繳的月份1到12或null,"category":"支出分類","payment":"付款方式"}',
+    '',
+    '規則：',
+    '- 支出分類只能是：' + cats.expense.join('、') + '；收入分類只能是：' + cats.income.join('、') + '。選最貼近的一個，真的都不適合才選「其他」',
+    '- 付款方式只能是：' + PAYMENTS.join('、') + '。記帳沒提到填「現金」，訂閱沒提到填「信用卡」。提到刷卡填信用卡，提到 Line Pay、街口、Apple Pay、悠遊卡等填行動支付',
+    '- 金額轉成阿拉伯數字，例如「一百五」= 150、「兩千三」= 2300、「1.2萬」= 12000',
+    '- 相對日期要換算成實際日期：「昨天」「後天」「週五」「下週三」（下週三指下一週的星期三）',
+    '- 「下午兩點」= 14:00，「晚上七點半」= 19:30',
+    '- 已經發生的消費或收入 → 記帳，沒提到日期就用今天；絕對不要同時產生行程或待辦',
+    '- 會議、約會、看診、聚餐、活動等「在某個時間去某處或和人碰面」→ 行程；沒有時間就 allDay=true，start、end 填空字串；有開始沒結束就預設一小時；有說提前多久提醒才填 reminderMinutes',
+    '- 「提醒我…」「要記得…」「待辦」「要去做…」這類自己要完成的事 → 待辦；有期限填 due，有說幾點填 dueTime',
+    '- 「訂閱」「月費」「年費」「每月扣款」「自動續訂」→ 訂閱；沒說扣款日就用今天的日期數字；年繳沒說月份就用這個月',
+    '- 一句話可以同時包含多筆，請全部拆出來',
+    '- 完全無法理解時 items 為空陣列，並在 message 說明',
+    '',
+    isAudio ? '使用者的錄音在附件。' : '使用者說：' + text
+  ].join('\n');
+}
+
+const hhmm = s => /^\d{1,2}:\d{2}$/.test(s || '') ? ('0' + s).slice(-5) : '';
+function plusHour(t) { const p = t.split(':').map(Number), m = Math.min(p[0] * 60 + p[1] + 60, 23 * 60 + 59); return pad(Math.floor(m / 60)) + ':' + pad(m % 60); }
+function normalizeAiItem(it) {
+  if (!it || typeof it !== 'object') return null;
+  const t0 = today(), date = /^\d{4}-\d{2}-\d{2}$/.test(it.date) ? it.date : t0;
+  const fixCat = (kind, c) => { const list = catsFor(kind); c = String(c || '').trim(); if (list.indexOf(c) >= 0) return c; const o = list.find(x => /其他/.test(x)); return o || list[list.length - 1]; };
+  if (it.type === 'expense') {
+    const kind = it.kind === '收入' ? '收入' : '支出';
+    return { type: 'expense', kind, amount: Math.abs(Number(it.amount)) || 0, category: fixCat(kind, it.category),
+      payment: PAYMENTS.indexOf(it.payment) >= 0 ? it.payment : '現金', date, note: String(it.note || '') };
+  }
+  if (it.type === 'event') {
+    let start = hhmm(it.start), end = hhmm(it.end);
+    const allDay = !start;
+    if (start && !end) end = plusHour(start);
+    return { type: 'event', title: String(it.title || '未命名行程'), date, allDay, start: allDay ? '' : start, end: allDay ? '' : end,
+      location: String(it.location || ''), reminderMinutes: Number(it.reminderMinutes) > 0 ? Number(it.reminderMinutes) : null, note: String(it.note || '') };
+  }
+  if (it.type === 'todo') {
+    const due = /^\d{4}-\d{2}-\d{2}$/.test(it.due || '') ? it.due : '', t = hhmm(it.dueTime);
+    return { type: 'todo', title: String(it.title || '未命名待辦').slice(0, 200), due: due || (t ? t0 : ''), dueTime: t, note: String(it.note || '') };
+  }
+  if (it.type === 'subscription') {
+    const d = new Date(), cycle = it.cycle === '年' ? '年' : '月';
+    return { type: 'subscription', name: String(it.name || '未命名訂閱').slice(0, 60), amount: Math.abs(Number(it.amount)) || 0, cycle,
+      day: Math.min(31, Math.max(1, Math.round(Number(it.day)) || d.getDate())),
+      month: cycle === '年' ? Math.min(12, Math.max(1, Math.round(Number(it.month)) || d.getMonth() + 1)) : null,
+      category: fixCat('支出', it.category), payment: PAYMENTS.indexOf(it.payment) >= 0 ? it.payment : '信用卡' };
+  }
+  return null;
+}
+
+class AiError extends Error { constructor(msg, code) { super(msg); this.code = code; } }
+const THINK = { budget: { thinkingBudget: 0 }, level: { thinkingLevel: 'minimal' }, none: null };
+
+/** 串流呼叫一個模型；onText 會收到目前累積的文字 */
+async function streamModel(model, parts, onText) {
+  const known = aiCfg.think && aiCfg.think[model];
+  const order = known ? [known] : ['budget', 'level', 'none'];
+  for (let i = 0; i < order.length; i++) {
+    const gen = { responseMimeType: 'application/json', temperature: 0.1 };
+    if (THINK[order[i]]) gen.thinkingConfig = THINK[order[i]];
+    let res;
+    try {
+      res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':streamGenerateContent?alt=sse', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': aiCfg.key },
+        body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: gen })
+      });
+    } catch (e) { throw new NetworkError('網路連線失敗'); }
+    if (!res.ok) {
+      const body = await res.text();
+      if (res.status === 400 && /thinking/i.test(body) && i < order.length - 1) continue;
+      let msg = body; try { msg = JSON.parse(body).error.message; } catch (e) { /* 保留原文 */ }
+      throw new AiError(msg.slice(0, 200), res.status);
+    }
+    if (!known) { aiCfg.think = aiCfg.think || {}; aiCfg.think[model] = order[i]; LS.set('ai', aiCfg); }
+    const reader = res.body.getReader(), dec = new TextDecoder();
+    let buf = '', text = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+        if (!line.startsWith('data:')) continue;
+        try {
+          const j = JSON.parse(line.slice(5));
+          const ps = (((j.candidates || [])[0] || {}).content || {}).parts || [];
+          text += ps.map(p => p.text || '').join('');
+          if (onText) onText(text);
+        } catch (e) { /* 不完整的行，略過 */ }
+      }
+    }
+    return text;
+  }
+}
+
+async function directParse(payload) {
+  const isAudio = !!payload.audio;
+  const parts = [{ text: buildPrompt(payload.text || '', isAudio) }];
+  if (isAudio) parts.push({ inline_data: { mime_type: payload.mimeType || 'audio/wav', data: payload.audio } });
+  const onText = t => {
+    const m = t.match(/"transcript"\s*:\s*"((?:[^"\\]|\\.)*)/);
+    if (m && m[1]) $('#micHint').textContent = '聽到：' + m[1].replace(/\\(.)/g, '$1');
+  };
+  const read = raw => {
+    try {
+      const j = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, ''));
+      return { parsed: j, items: (Array.isArray(j) ? j : (j.items || [])).map(normalizeAiItem).filter(Boolean) };
+    } catch (e) { return null; }
+  };
+  const t0 = performance.now();
+  let model = aiCfg.model, got = null, fellBack = false;
+  if (LS.get('speed', 'fast') !== 'accurate' && aiCfg.fastModel && aiCfg.fastModel !== aiCfg.model) {
+    try { got = read(await streamModel(aiCfg.fastModel, parts, onText)); model = aiCfg.fastModel; }
+    catch (e) { if (e instanceof NetworkError || e.code === 429) throw e; got = null; }
+    if (!got || !got.items.length) { fellBack = true; got = null; }
+  }
+  if (!got) {
+    model = aiCfg.model;
+    got = read(await streamModel(model, parts, onText));
+    if (!got) throw new Error('Gemini 回傳格式無法解讀，請再說一次');
+  }
+  const heard = payload.text || String(got.parsed.transcript || '').trim();
+  return { text: heard, items: got.items, aiMs: performance.now() - t0, model, fellBack, direct: true,
+    message: got.items.length ? '' : (got.parsed.message || (isAudio && !heard ? '沒有聽到內容，再說一次看看' : '聽不太懂，可以換個說法嗎？')) };
+}
+
+/** 優先直連；沒有金鑰或直連出問題就改走後端 */
+async function parseInput(payload) {
+  if (!isDemo() && !aiCfg) await loadAiConfig();
+  if (!isDemo() && aiCfg && aiCfg.key) {
+    try { return await directParse(payload); }
+    catch (e) {
+      if (e instanceof NetworkError) throw e;
+      if (e.code === 429) throw new Error('Gemini 免費額度暫時用完，請過一分鐘再試');
+      if (e.code === 400 || e.code === 403) { aiCfg = null; LS.set('ai', null); } // 金鑰可能換了，下次重新取得
+    }
+  }
+  return api('parse', Object.assign({ speed: LS.get('speed', 'fast') }, payload));
+}
+
 let heardText = '', heardMeta = '';
 
 async function submitInput(payload) {
@@ -549,12 +715,12 @@ async function submitInput(payload) {
   setMic('busy');
   const t0 = performance.now();
   try {
-    const tick = setInterval(() => { $('#micHint').textContent = 'AI 辨識中… ' + ((performance.now() - t0) / 1000).toFixed(1) + ' 秒'; }, 100);
+    const tick = setInterval(() => { if (!/^聽到/.test($('#micHint').textContent)) $('#micHint').textContent = 'AI 辨識中… ' + ((performance.now() - t0) / 1000).toFixed(1) + ' 秒'; }, 100);
     let res;
-    try { res = await api('parse', Object.assign({ speed: LS.get('speed', 'fast') }, payload)); } finally { clearInterval(tick); }
+    try { res = await parseInput(payload); } finally { clearInterval(tick); }
     const sec = ms => (ms / 1000).toFixed(1) + ' 秒';
     const total = performance.now() - t0;
-    heardMeta = '共 ' + sec(total) + (res.aiMs != null ? '（AI ' + sec(res.aiMs) + '、網路與伺服器 ' + sec(total - res.aiMs) + '）' : '') +
+    heardMeta = '共 ' + sec(total) + (res.aiMs != null ? (res.direct ? '（直連 AI）' : '（AI ' + sec(res.aiMs) + '、網路與伺服器 ' + sec(total - res.aiMs) + '）') : '') +
       (res.model ? '｜' + (/lite/.test(res.model) ? '快速' : '精準') + (res.fellBack ? '（快速沒聽懂，已改用精準）' : '') : '');
     if (!res.items.length) { toast(res.message || '聽不太懂，可以換個說法嗎？', 3500); setMic('idle'); return; }
     heardText = res.text || payload.text || '';
@@ -1321,7 +1487,7 @@ $('#saveSettings').addEventListener('click', async () => {
     $('#connStatus').innerHTML = '✅ 連線成功｜日曆：' + esc(r.calendar) +
       (r.sheetUrl ? '<br><a href="' + esc(r.sheetUrl) + '" target="_blank" rel="noopener">開啟備份試算表</a>' : '');
     await syncNow({ loud: true });
-    flushPending(); syncCategories(); loadOnline();
+    flushPending(); syncCategories(); loadOnline(); loadAiConfig();
   } catch (e) {
     $('#connStatus').textContent = '❌ ' + e.message;
   }
@@ -1336,6 +1502,7 @@ $('#saveKey').addEventListener('click', async () => {
     $('#setKey').value = '';
     showKeyStatus(r.hasKey);
     toast(r.hasKey ? '✅ 金鑰已保存到你的 Apps Script' : '金鑰未設定');
+    loadAiConfig();
   } catch (e) { toast(e.message, 4000); }
 });
 
@@ -1458,4 +1625,5 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
   syncNow();
   flushPending();
   syncCategories();
+  if (!aiCfg) loadAiConfig();
 })();

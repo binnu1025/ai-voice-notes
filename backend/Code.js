@@ -68,6 +68,7 @@ function doPost(e) {
 
 function route_(action, b) {
   switch (action) {
+    case 'aiConfig': return aiConfig_(); // 手機直連 Gemini 用：只回給有通關碼的自己的手機
     case 'warm': return { warm: true }; // 只用來預先喚醒後端，不做任何事
     case 'ping': return { hasKey: !!PROPS.getProperty('GEMINI_API_KEY'), calendar: CalendarApp.getDefaultCalendar().getName(), sheetUrl: getSheet_().getParent().getUrl() };
     case 'setKey': return setKey_(b.key, b.model);
@@ -95,6 +96,14 @@ function withLock_(fn) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try { return fn(); } finally { lock.releaseLock(); }
+}
+
+function aiConfig_() {
+  const model = PROPS.getProperty('GEMINI_MODEL') || DEFAULT_MODEL;
+  return {
+    key: PROPS.getProperty('GEMINI_API_KEY') || '', model: model, fastModel: FAST_MODEL,
+    think: { [model]: PROPS.getProperty('THINK_CFG_' + model) || '', [FAST_MODEL]: PROPS.getProperty('THINK_CFG_' + FAST_MODEL) || '' }
+  };
 }
 
 function setKey_(key, model) {
