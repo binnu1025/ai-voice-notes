@@ -819,3 +819,14 @@ details.panel.collapsible[open] summary::after { transform: rotate(-135deg) tran
   animation: toastIn .18s ease-out;
 }
 @keyframes toastIn { from { opacity: 0; transform: translate(-50%, 10px); } }
+
+/* ===== 1.16 時間提醒、看不懂的句子 ===== */
+.fix-note { display: flex; gap: 6px; align-items: flex-start; margin: 6px 0 2px; padding: 8px 10px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); font-size: 13px; line-height: 1.45; }
+.fix-note svg { width: 16px; height: 16px; flex: none; margin-top: 1px; }
+.miss-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.miss-list li { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.miss-list li:first-child { border-top: none; }
+.miss-tag { flex: none; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); }
+.miss-tag.ai { background: #e9ecdf; color: var(--pos); }
+.miss-text { flex: 1; min-width: 0; color: var(--ink); word-break: break-all; }
+.miss-date { flex: none; font-size: 12px; color: var(--muted); }

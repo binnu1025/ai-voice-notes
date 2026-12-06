@@ -1,7 +1,7 @@
 # 交班手冊：語音記事 PWA
 
 這份手冊寫給接手的 AI 開發工具（例如 Antigravity）或工程師，讀完就能安全地修改與發布。
-最後更新：2026-12-06，目前版本 **1.15**（下一次改前端請升到 **1.16**、`?v=26`、`voice-notes-v26`）。
+最後更新：2026-12-06，目前版本 **1.16**（下一次改前端請升到 **1.17**、`?v=27`、`voice-notes-v27`）。
 
 ---
 
@@ -51,9 +51,9 @@ Google Apps Script 網頁應用程式（backend/Code.js）
 ## 4. ⚠️ 必守規則（違反會出事）
 
 1. **每次改前端都要升版本**，四個地方一起改：
-   - `docs/app.js` 開頭的 `APP_VERSION`（每次 +0.01，例如 1.15 → 1.16）
+   - `docs/app.js` 開頭的 `APP_VERSION`（每次 +0.01，例如 1.16 → 1.17）
    - `docs/index.html` 裡所有 `?v=N`（style.css、parser.js、app.js、manifest.webmanifest）
-   - `docs/sw.js` 的 `CACHE = 'voice-notes-vN'` 和 `SHELL` 裡的 `?v=N`（N 與 index.html 相同，每次 +1，下次為 `26`）
+   - `docs/sw.js` 的 `CACHE = 'voice-notes-vN'` 和 `SHELL` 裡的 `?v=N`（N 與 index.html 相同，每次 +1，下次為 `27`）
    - `README.md` 的「版本紀錄」加一行
    沒同步升版，手機會拿到新 HTML 配舊 CSS／JS（曾發生過）。
 2. **不可使用瀏覽器原生 `confirm()`／`prompt()`／`alert()`**。一律用 `app.js` 的 `ask({ title, message, ok, danger, icon, input })`（回傳 Promise）。
@@ -123,7 +123,9 @@ clasp deploy -i <既有的部署ID> --description "說明"
 
 ## 8. 目前狀態與待辦
 
-**1.15 剛上線**：返回手勢（層級版，使用者選的）。只在電腦瀏覽器用 `history.back()` 模擬測過，尚未在 X100 上用真的邊緣滑動測試。
+**1.16 剛上線**：`checkTimes()` 時間合理性檢查（卡片上的 `it._fix` 提示，存檔前會移除）；`logMiss()` 把看不懂／改用 AI 的句子存在 localStorage `vn.missLog`（最多 100 句），設定頁「看不懂的句子」可複製。**使用者貼來這些句子時，請據此補強 `parser.js` 規則。**
+
+**1.15**：返回手勢（層級版，使用者選的）。只在電腦瀏覽器用 `history.back()` 模擬測過，尚未在 X100 上用真的邊緣滑動測試。
 
 **1.14（前端 commit `e5ff813`、後端部署 `@10`）：**
 - 剛修復點擊「交給 AI 判斷」出現 `Request contains an invalid argument.`（HTTP 400）的問題，待使用者在手機實測真 Gemini 金鑰直連。

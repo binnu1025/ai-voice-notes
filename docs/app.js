@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.15';
+const APP_VERSION = '1.16';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -999,6 +999,44 @@ const parseCtx = () => ({
   learned: LS.get('learned', {})
 });
 
+
+/* ---------- 時間合理性檢查：時間已過就順延、日期怪怪的就標出來 ---------- */
+const EXPLICIT_DATE_RE = /今天|今日|今晚|今早|明天|明日|明早|明晚|後天|昨天|昨晚|前天|週|周|禮拜|星期|月\s*\S{1,3}\s*[日號]|\d{1,2}\s*\/\s*\d{1,2}|[0-9一二三四五六七八九十]+\s*號/;
+function checkTimes(items, text) {
+  const now = new Date(), t0 = today(), hm = pad(now.getHours()) + ':' + pad(now.getMinutes());
+  const explicit = EXPLICIT_DATE_RE.test(text || '');
+  items.forEach(it => {
+    delete it._fix;
+    if (it.type === 'event' && !it.allDay && it.start) {
+      if (it.date === t0 && it.start < hm) {
+        if (!explicit) {
+          it.date = addDays(t0, 1);
+          it._fix = '今天 ' + it.start + ' 已經過了，已改成明天，不對的話請改日期';
+        } else it._fix = '這個時間今天已經過了，確認一下日期';
+      } else if (it.date < t0) it._fix = '這是過去的日期，確認一下是不是說錯了';
+    } else if (it.type === 'event' && it.date < t0) {
+      it._fix = '這是過去的日期，確認一下是不是說錯了';
+    } else if (it.type === 'todo' && it.dueTime && it.due === t0 && it.dueTime < hm) {
+      if (!explicit) {
+        it.due = addDays(t0, 1);
+        it._fix = '今天 ' + it.dueTime + ' 已經過了，已改成明天提醒';
+      } else it._fix = '這個提醒時間今天已經過了，確認一下';
+    } else if (it.type === 'expense' && it.date > t0) {
+      it._fix = '記帳日期在未來（' + it.date.slice(5).replace('-', '/') + '），確認一下是不是記錯了';
+    }
+  });
+  return items;
+}
+
+/* ---------- 收集看不懂／判錯的句子（只存在這支手機），用來改進判斷規則 ---------- */
+function logMiss(text, kind) {
+  text = String(text || '').trim();
+  if (!text) return;
+  const list = LS.get('missLog', []).filter(x => !(x.text === text && x.kind === kind));
+  list.unshift({ text: text, kind: kind, at: Date.now() });
+  LS.set('missLog', list.slice(0, 100));
+}
+
 async function submitInput(payload, opts) {
   opts = opts || {};
   if (busy) return;
@@ -1008,9 +1046,10 @@ async function submitInput(payload, opts) {
     const text = payload.text.trim();
     const r = localParse(text, parseCtx());
     heardText = text; heardMeta = '';
-    drafts = r.items || [];
+    drafts = checkTimes(r.items || [], text);
     unknownParts = r.unknown || [];
     suspectMsg = r.suspect || '';
+    if (unknownParts.length) logMiss(text, '看不懂');
     $('#textInput').value = '';
     renderDrafts();
     setMic('idle');
@@ -1034,7 +1073,8 @@ async function submitInput(payload, opts) {
       (res.model ? '｜' + (/lite/.test(res.model) ? '快速' : '精準') + (res.fellBack ? '（原本的模型額度用完，已自動換另一個）' : '') : ''));
     if (!res.items.length) { toast(res.message || '聽不太懂，可以換個說法嗎？', 3500); setMic('idle'); return; }
     if (!opts.keep) heardText = res.text || payload.text || '';
-    drafts = (opts.keep ? drafts : []).concat(res.items);
+    if (!opts.keep && payload.text) logMiss(payload.text, '改用 AI'); // 本機判斷不滿意，改問 AI
+    drafts = (opts.keep ? drafts : []).concat(checkTimes(res.items, payload.text || res.text));
     unknownParts = [];
     suspectMsg = '';
     $('#textInput').value = '';
@@ -1133,6 +1173,7 @@ function renderDrafts() {
       '<span><select class="type-switch" data-switch="' + i + '" aria-label="改成其他類型">' +
       options(['記帳', '行程', '待辦', '訂閱'], KIND_LABEL[it.type][1]) + '</select> ' +
       '<button class="btn small danger" data-drop="' + i + '">移除</button></span></div>' +
+      (it._fix ? '<p class="fix-note">' + icon('info') + '<span>' + esc(it._fix) + '</span></p>' : '') +
       FIELDS[it.type](it, 'd' + i) +
       '</div>').join('') +
     unknown +
@@ -1180,6 +1221,11 @@ $('#drafts').addEventListener('change', e => {
   const it = drafts[Number(el.dataset.k.slice(1))];
   it[el.dataset.f] = readField(el);
   if (el.dataset.f === 'category') it._catChanged = true;
+  if (it._fix && /^(date|start|end|due|dueTime)$/.test(el.dataset.f)) {
+    delete it._fix;
+    const note = el.closest('.card') && el.closest('.card').querySelector('.fix-note');
+    if (note) note.remove();
+  }
   afterFieldChange(it, el.dataset.f, renderDrafts);
 });
 $('#drafts').addEventListener('input', e => {
@@ -1225,7 +1271,7 @@ async function saveDrafts() {
   for (const it of drafts) { const err = validateItem(it); if (err) { toast(err); return; } }
   const btn = $('#saveDrafts'); btn.disabled = true;
   const local = drafts.filter(it => it.type === 'expense' || it.type === 'subscription');
-  const remote = drafts.filter(it => it.type === 'event' || it.type === 'todo').map(it => Object.assign({}, it, { source: heardText }));
+  const remote = drafts.filter(it => it.type === 'event' || it.type === 'todo').map(it => { const o = Object.assign({}, it, { source: heardText }); delete o._fix; return o; });
   let msg = [];
 
   local.forEach(it => {
@@ -2152,7 +2198,30 @@ async function syncPrefs() {
   } catch (e) { /* 離線或舊版後端 */ }
 }
 
+function renderMissList() {
+  const list = LS.get('missLog', []);
+  $('#missList').innerHTML = list.length
+    ? '<ul class="miss-list">' + list.slice(0, 30).map(x => {
+        const d = new Date(x.at);
+        return '<li><span class="miss-tag' + (x.kind === '看不懂' ? '' : ' ai') + '">' + esc(x.kind) + '</span>' +
+          '<span class="miss-text">' + esc(x.text) + '</span><span class="miss-date">' + (d.getMonth() + 1) + '/' + d.getDate() + '</span></li>';
+      }).join('') + '</ul>' + (list.length > 30 ? '<p class="hint">另有 ' + (list.length - 30) + ' 句，複製時會一起帶上。</p>' : '')
+    : '<p class="empty">目前沒有，手機都判斷得出來 👍</p>';
+  $('#copyMiss').disabled = $('#clearMiss').disabled = !list.length;
+}
+$('#copyMiss').addEventListener('click', async () => {
+  const list = LS.get('missLog', []);
+  const txt = '語音記事・看不懂的句子（' + list.length + ' 句）' + String.fromCharCode(10) + list.map(x => '[' + x.kind + '] ' + x.text).join(String.fromCharCode(10));
+  try { await navigator.clipboard.writeText(txt); toast('已複製 ' + list.length + ' 句'); }
+  catch (e) { toast('無法複製，請長按文字自行複製', 3500); }
+});
+$('#clearMiss').addEventListener('click', async () => {
+  if (!await ask({ title: '清除紀錄', message: '清除後就看不到這些句子了。', ok: '清除', danger: true })) return;
+  LS.set('missLog', []); renderMissList(); toast('已清除');
+});
+
 function fillSettings() {
+  renderMissList();
   const s = settings();
   $('#setUrl').value = s.url;
   $('#setToken').value = s.token;
