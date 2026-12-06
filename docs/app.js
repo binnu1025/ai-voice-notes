@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.16';
+const APP_VERSION = '1.17';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -209,7 +209,27 @@ function demoApi(action, p) {
       LS.set('demo.todos', todos);
       return t;
     }
-    case 'completeTodo': { const t = todos.find(x => x.id === p.id); if (t) { t.done = p.done !== false; t.completedAt = t.done ? new Date().toISOString() : ''; } LS.set('demo.todos', todos); return t; }
+    case 'completeTodo': {
+      const t = todos.find(x => x.id === p.id);
+      let next = null;
+      if (t) {
+        const was = t.done;
+        t.done = p.done !== false; t.completedAt = t.done ? new Date().toISOString() : '';
+        if (t.done && !was && t.repeat) {
+          let d = t.due || today();
+          const step = x => t.repeat === 'day' ? addDays(x, 1) : t.repeat === 'week' ? addDays(x, 7) : (() => {
+            const y = Number(x.slice(0, 4)) + (t.repeat === 'year' ? 1 : 0), m0 = Number(x.slice(5, 7)) + (t.repeat === 'month' ? 1 : 0);
+            const yy = m0 > 12 ? y + 1 : y, mm = m0 > 12 ? 1 : m0;
+            return yy + '-' + pad(mm) + '-' + pad(Math.min(Number((t.due || today()).slice(8)), daysInMonth(yy, mm)));
+          })();
+          d = step(d); while (d < today()) d = step(d);
+          next = Object.assign({}, t, { id: newId(), due: d, done: false, completedAt: '' });
+          todos.push(next);
+        }
+      }
+      LS.set('demo.todos', todos);
+      return t ? Object.assign({}, t, { next: next }) : t;
+    }
     case 'deleteTodo': LS.set('demo.todos', todos.filter(t => t.id !== p.id)); return { id: p.id };
     case 'subReminder': return { calendarId: '' };
     case 'categories': return categories;
@@ -221,7 +241,8 @@ function demoApi(action, p) {
 }
 
 /* ================= 手機資料庫（IndexedDB） ================= */
-const emptyDB = () => ({ expenses: [], subs: [], outbox: { expenses: { up: {}, del: [] }, subs: { up: {}, del: [] } }, since: -1, tomb: [], lastSync: 0 });
+const COLLS = ['expenses', 'subs', 'loans'];
+const emptyDB = () => ({ expenses: [], subs: [], loans: [], outbox: { expenses: { up: {}, del: [] }, subs: { up: {}, del: [] }, loans: { up: {}, del: [] } }, since: -1, tomb: [], lastSync: 0 });
 const DB = emptyDB();
 const dbKey = () => isDemo() ? 'db_demo' : 'db';
 let idb;
@@ -257,13 +278,15 @@ async function loadDB() {
     if (!idb) idb = await idbOpen();
     const saved = await idbGet(dbKey());
     if (saved) Object.assign(DB, saved);
+    // 舊版資料升級：補上新的資料類別
+    COLLS.forEach(c => { if (!Array.isArray(DB[c])) DB[c] = []; if (!DB.outbox[c]) DB.outbox[c] = { up: {}, del: [] }; });
   } catch (e) {
     toast('無法使用手機儲存空間，資料可能無法保存', 4000);
   }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 }
 
-const pendingCount = () => ['expenses', 'subs'].reduce((n, c) => n + Object.keys(DB.outbox[c].up).length + DB.outbox[c].del.length, 0);
+const pendingCount = () => COLLS.reduce((n, c) => n + Object.keys(DB.outbox[c].up).length + DB.outbox[c].del.length, 0);
 
 function queueUp(coll, rec) {
   DB.outbox[coll].up[rec.id] = rec;
@@ -405,14 +428,14 @@ async function syncNow(opts) {
   syncing = true; updateBadge();
   const sent = {};
   const push = {};
-  ['expenses', 'subs'].forEach(c => {
+  COLLS.forEach(c => {
     const ups = Object.values(DB.outbox[c].up);
     sent[c] = { up: ups.map(r => [r.id, r.updatedAt]), del: DB.outbox[c].del.slice() };
     push[c] = { upserts: ups, deletes: sent[c].del };
   });
   try {
     const r = await api('sync', { since: opts.full ? -1 : DB.since, push: push });
-    ['expenses', 'subs'].forEach(c => {
+    COLLS.forEach(c => {
       // 已送出的變更移出待同步清單（送出後又改過的保留）
       sent[c].up.forEach(([id, at]) => { const cur = DB.outbox[c].up[id]; if (cur && cur.updatedAt === at) delete DB.outbox[c].up[id]; });
       DB.outbox[c].del = DB.outbox[c].del.filter(id => sent[c].del.indexOf(id) < 0);
@@ -515,15 +538,19 @@ const loadErr = e => e instanceof NetworkError ? '離線中，無法讀取'
 
 /* ================= 分頁 ================= */
 let currentView = 'home';
-const TITLES = { home: '語音記事', ledger: '收支總覽', subs: '固定支出／訂閱', notes: '記事', settings: '設定' };
+const TITLES = { home: '語音記事', ledger: '收支總覽', subs: '固定支出／訂閱', loans: '貸款與借出', notes: '記事', settings: '設定' };
+let loansFrom = 'home';
 function showView(v) {
+  const currentViewPrev = currentView;
   currentView = v;
   document.querySelectorAll('.view').forEach(el => el.classList.toggle('active', el.id === 'view-' + v));
-  const tab = v === 'subs' ? 'ledger' : v;
+  if (v === 'loans' && currentViewPrev !== 'loans') loansFrom = currentViewPrev;
+  const tab = v === 'subs' ? 'ledger' : v === 'loans' ? '' : v;
   document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.view === tab));
   $('#title').textContent = TITLES[v];
   if (v === 'ledger') renderLedger();
   if (v === 'subs') renderSubs();
+  if (v === 'loans') renderLoans();
   if (v === 'notes') { if (noteSeg === 'cal') loadCalendar(); else loadTodos(); }
   if (v === 'settings') fillSettings();
   window.scrollTo(0, 0);
@@ -1120,13 +1147,19 @@ function eventFields(it, k) {
     '<label>備註<input ' + f(k, 'note') + ' value="' + esc(it.note) + '"></label>';
 }
 
+const REPEAT_LABEL = { '': '不重複', day: '每天', week: '每週', month: '每月', year: '每年' };
+const repeatOptions = v => Object.keys(REPEAT_LABEL).map(k => '<option value="' + k + '"' + ((v || '') === k ? ' selected' : '') + '>' + REPEAT_LABEL[k] + '</option>').join('');
+
 function todoFields(it, k) {
   return '<label>要做的事<input ' + f(k, 'title') + ' value="' + esc(it.title) + '"></label>' +
     '<div class="grid2">' +
     '<label>期限（可空白）<input ' + f(k, 'due', 'type="date"') + ' value="' + esc(it.due) + '"></label>' +
     '<label>提醒時間（可空白）<input ' + f(k, 'dueTime', 'type="time"') + ' value="' + esc(it.dueTime) + '"></label>' +
     '</div>' +
-    '<label>備註<input ' + f(k, 'note') + ' value="' + esc(it.note) + '"></label>';
+    '<div class="grid2">' +
+    '<label>重複<select ' + f(k, 'repeat') + '>' + repeatOptions(it.repeat) + '</select></label>' +
+    '<label>備註<input ' + f(k, 'note') + ' value="' + esc(it.note) + '"></label>' +
+    '</div>';
 }
 
 function subFields(it, k) {
@@ -1468,6 +1501,7 @@ function todoItem(x, overdue) {
     when = x.done ? dayLabel(x.due) : diff === 0 ? '今天' : diff === 1 ? '明天' : diff < 0 ? '過期 ' + (-diff) + ' 天' : dayLabel(x.due);
     if (x.dueTime) when += ' ' + x.dueTime + ' 提醒';
   }
+  if (x.repeat) when = (when ? when + '・' : '') + '🔁 ' + REPEAT_LABEL[x.repeat];
   return '<li class="todo' + (x.done ? ' done' : '') + (overdue ? ' overdue' : '') + '">' +
     '<button class="chk" data-todo-done="' + esc(x.id) + '" aria-label="' + (x.done ? '標成未完成' : '完成') + '">' + icon('check') + '</button>' +
     '<div class="main todo-editable" data-todo-edit="' + esc(x.id) + '"><div class="t">' + esc(x.title) + '</div>' + (when || x.note ? '<div class="sub">' + esc([when, x.note].filter(Boolean).join('｜')) + '</div>' : '') + '</div>' +
@@ -1503,6 +1537,7 @@ function openTodoSheet(item) {
   $('#tdDue').value = item.due || '';
   $('#tdTime').value = item.dueTime || '';
   $('#tdNote').value = item.note || '';
+  $('#tdRepeat').innerHTML = repeatOptions(item.repeat);
   $('#todoSheet').hidden = false;
   document.body.classList.add('sheet-open');
 }
@@ -1517,12 +1552,13 @@ async function saveTodoSheet() {
   const dueTime = $('#tdTime').value;
   const due = $('#tdDue').value || (dueTime ? today() : '');
   const note = $('#tdNote').value.trim();
+  const repeat = $('#tdRepeat').value;
   if (!title) { toast('請填寫待辦內容'); return; }
   const btn = $('#todoSheetSave'); btn.disabled = true;
   try {
-    const updated = await api('updateTodo', { id: todoSheetId, todo: { title, due, dueTime, note } });
+    const updated = await api('updateTodo', { id: todoSheetId, todo: { title, due: due || (repeat ? today() : ''), dueTime, note, repeat } });
     const idx = todoData.findIndex(x => x.id === todoSheetId);
-    if (idx >= 0) todoData[idx] = Object.assign({}, todoData[idx], updated || { title, due, dueTime, note });
+    if (idx >= 0) todoData[idx] = Object.assign({}, todoData[idx], updated || { title, due, dueTime, note, repeat });
     cacheSet('todos', todoData);
     renderTodosEverywhere();
     closeTodoSheet();
@@ -1573,8 +1609,14 @@ document.addEventListener('click', async e => {
   else todoData = todoData.filter(x => x.id !== id);
   renderTodosEverywhere();
   try {
-    if (done) await api('completeTodo', { id: id, done: item.done });
-    else await api('deleteTodo', { id: id });
+    if (done) {
+      const r = await api('completeTodo', { id: id, done: item.done });
+      if (r && r.next) {
+        todoData = todoData.concat([Object.assign({ done: false }, r.next)]);
+        renderTodosEverywhere();
+        toast('🔁 已排好下一次：' + dayLabel(r.next.due), 3000);
+      }
+    } else await api('deleteTodo', { id: id });
     cacheSet('todos', todoData);
   } catch (err) {
     todoData = backup; renderTodosEverywhere();
@@ -2178,6 +2220,232 @@ $('#view-subs').addEventListener('click', async e => {
   }
 });
 
+/* ================= 貸款與借出（只追蹤進度，不進記帳） ================= */
+/** 把 YYYY-MM-DD 往後推 n 個月，日子固定在 day（超過月底就用月底） */
+function addMonthsKeepDay(s, n, day) {
+  let y = Number(s.slice(0, 4)), m = Number(s.slice(5, 7)) + n;
+  y += Math.floor((m - 1) / 12); m = ((m - 1) % 12 + 12) % 12 + 1;
+  return y + '-' + pad(m) + '-' + pad(Math.min(day || Number(s.slice(8, 10)), daysInMonth(y, m)));
+}
+const ymLabel = s => s ? s.slice(0, 4) + '/' + s.slice(5, 7) : '';
+function defaultNextDue(payDay) {
+  const t = today(), d = Math.min(payDay || 1, daysInMonth(Number(t.slice(0, 4)), Number(t.slice(5, 7))));
+  const thisMonth = t.slice(0, 8) + pad(d);
+  return thisMonth >= t ? thisMonth : addMonthsKeepDay(thisMonth, 1, payDay);
+}
+
+function loanCalc(l) {
+  const myTotal = l.myTotal || l.total || 0;
+  const myRemain = Math.max(0, myTotal - (l.myPaid || 0));
+  const myFinish = myRemain && l.nextDue ? addMonthsKeepDay(l.nextDue, myRemain - 1, l.payDay) : '';
+  let wholeRemain = null, wholeEnd = '';
+  if (l.total && /^\d{4}-\d{2}$/.test(l.startMonth || '')) {
+    const t = today(), sy = Number(l.startMonth.slice(0, 4)), sm = Number(l.startMonth.slice(5, 7));
+    const ty = Number(t.slice(0, 4)), tm = Number(t.slice(5, 7));
+    const elapsed = (ty - sy) * 12 + (tm - sm) + (Number(t.slice(8, 10)) >= (l.payDay || 1) ? 1 : 0);
+    wholeRemain = Math.max(0, Math.min(l.total, l.total - elapsed));
+    wholeEnd = addMonthsKeepDay(l.startMonth + '-01', l.total - 1, 1).slice(0, 7);
+  }
+  return {
+    myTotal, myRemain, myRemainAmt: myRemain * (l.amount || 0), myFinish,
+    pct: myTotal ? Math.min(100, (l.myPaid || 0) / myTotal * 100) : 0,
+    overdue: !!(myRemain && l.nextDue && l.nextDue < today()), wholeRemain, wholeEnd
+  };
+}
+const lendRemain = l => Math.max(0, (l.amount || 0) - (l.repaid || 0));
+const loanIcon = l => l.kind === 'lend' ? 'hand' : /機車/.test(l.loanType) ? 'moto' : /車/.test(l.loanType) ? 'car' : 'bank';
+const LOAN_COLOR = { 車貸: '#8a6a52', 機車貸: '#a37b55', 信貸: '#6f7d5c', 房貸: '#7d6a8a', 其他: '#9a8f7f' };
+
+function saveLoan(rec) {
+  rec.updatedAt = Date.now();
+  const i = DB.loans.findIndex(x => x.id === rec.id);
+  if (i >= 0) DB.loans[i] = rec; else DB.loans.push(rec);
+  queueUp('loans', rec);
+  changed();
+}
+
+function renderLoansSummary() {
+  const el = $('#loansSummary');
+  if (!el) return;
+  const loans = DB.loans.filter(l => l.kind === 'loan' && loanCalc(l).myRemain > 0);
+  const lends = DB.loans.filter(l => l.kind === 'lend' && lendRemain(l) > 0);
+  const parts = [];
+  if (loans.length) parts.push('我還要付 ' + money(loans.reduce((s, l) => s + loanCalc(l).myRemainAmt, 0)));
+  if (lends.length) parts.push('別人欠我 ' + money(lends.reduce((s, l) => s + lendRemain(l), 0)));
+  const late = loans.filter(l => loanCalc(l).overdue).length;
+  el.textContent = parts.length ? parts.join('｜') + (late ? '｜' + late + ' 筆待標已繳' : '') : '尚未設定，例如車貸、信貸、借給朋友的錢';
+}
+
+function loanCard(l) {
+  const c = loanCalc(l), color = LOAN_COLOR[l.loanType] || LOAN_COLOR.其他;
+  const done = !c.myRemain;
+  return '<div class="loan-card' + (c.overdue ? ' overdue' : '') + (done ? ' done' : '') + '" data-loan-edit="' + esc(l.id) + '">' +
+    '<div class="loan-top"><span class="ico" style="background:' + color + '">' + icon(loanIcon(l)) + '</span>' +
+    '<div class="main"><div class="t">' + esc(l.name) + '</div><div class="sub">' + esc(l.loanType || '貸款') + '・每月 ' + money(l.amount) + (l.payDay ? '・' + l.payDay + ' 號扣款' : '') + '</div></div>' +
+    '<div class="loan-right">' + (done ? '<b class="pos">已付完</b>' : '<b>' + money(c.myRemainAmt) + '</b><span>我還要付</span>') + '</div></div>' +
+    '<div class="loan-bar"><i style="width:' + c.pct.toFixed(1) + '%;background:' + color + '"></i></div>' +
+    '<div class="loan-meta"><span>已付 ' + (l.myPaid || 0) + ' / ' + c.myTotal + ' 期' + (done ? '' : '・還剩 <b>' + c.myRemain + '</b> 期') + '</span>' +
+    (c.myFinish ? '<span>預計 ' + ymLabel(c.myFinish) + ' 付完</span>' : '') + '</div>' +
+    (c.wholeRemain != null && (l.myTotal && l.myTotal !== l.total) ? '<div class="loan-whole">整筆貸款：還剩 ' + c.wholeRemain + ' 期，' + ymLabel(c.wholeEnd) + ' 還清' + '</div>'
+      : c.wholeRemain != null ? '<div class="loan-whole">整筆貸款 ' + ymLabel(c.wholeEnd) + ' 還清</div>' : '') +
+    (done ? '' : '<div class="loan-actions"><span class="due' + (c.overdue ? ' late' : '') + '">' +
+      (l.nextDue ? (c.overdue ? dayLabel(l.nextDue) + ' 已到期，繳了記得按' : '下次 ' + dayLabel(l.nextDue)) : '') + '</span>' +
+      '<button class="btn small primary" data-loan-pay="' + esc(l.id) + '" type="button">已繳這期</button></div>') +
+    '</div>';
+}
+
+function lendCard(l) {
+  const rem = lendRemain(l), pct = l.amount ? Math.min(100, (l.repaid || 0) / l.amount * 100) : 0;
+  const n = (l.history || []).length;
+  return '<div class="loan-card' + (rem ? '' : ' done') + '" data-loan-edit="' + esc(l.id) + '">' +
+    '<div class="loan-top"><span class="ico" style="background:#b98b73">' + icon('hand') + '</span>' +
+    '<div class="main"><div class="t">' + esc(l.name) + '</div><div class="sub">借出 ' + money(l.amount) + (l.date ? '・' + dayLabel(l.date) : '') + '</div></div>' +
+    '<div class="loan-right">' + (rem ? '<b>' + money(rem) + '</b><span>還欠我</span>' : '<b class="pos">已還清</b>') + '</div></div>' +
+    '<div class="loan-bar"><i style="width:' + pct.toFixed(1) + '%;background:#b98b73"></i></div>' +
+    '<div class="loan-meta"><span>已還 ' + money(l.repaid || 0) + (n ? '（' + n + ' 次）' : '') + '</span>' + (l.note ? '<span>' + esc(l.note) + '</span>' : '') + '</div>' +
+    (rem ? '<div class="loan-actions"><span></span><button class="btn small primary" data-lend-repay="' + esc(l.id) + '" type="button">收到還款</button></div>' : '') +
+    '</div>';
+}
+
+function renderLoans() {
+  const loans = DB.loans.filter(l => l.kind === 'loan'), lends = DB.loans.filter(l => l.kind === 'lend');
+  const activeLoans = loans.filter(l => loanCalc(l).myRemain > 0).sort((a, b) => (a.nextDue || '9').localeCompare(b.nextDue || '9'));
+  const activeLends = lends.filter(l => lendRemain(l) > 0).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  const doneList = loans.filter(l => !loanCalc(l).myRemain).concat(lends.filter(l => !lendRemain(l)));
+  $('#loanRemain').textContent = money(activeLoans.reduce((s, l) => s + loanCalc(l).myRemainAmt, 0));
+  $('#loanMonthly').textContent = money(activeLoans.reduce((s, l) => s + (l.amount || 0), 0));
+  $('#lendRemain').textContent = money(activeLends.reduce((s, l) => s + lendRemain(l), 0));
+  $('#loanList').innerHTML = activeLoans.length ? activeLoans.map(loanCard).join('') : '<p class="empty">還沒有貸款，按右上「新增」</p>';
+  $('#lendList').innerHTML = activeLends.length ? activeLends.map(lendCard).join('') : '<p class="empty">沒有人欠你錢 👍</p>';
+  $('#loanDoneList').innerHTML = doneList.length ? '<div class="section-head"><h2>已結清</h2></div>' +
+    doneList.map(l => l.kind === 'lend' ? lendCard(l) : loanCard(l)).join('') : '';
+  renderLoansSummary();
+}
+
+/* ---------- 新增／編輯面板 ---------- */
+let loanSheet = null; // 正在編輯的紀錄（複本）
+function openLoanSheet(rec) {
+  loanSheet = JSON.parse(JSON.stringify(rec));
+  const isLend = loanSheet.kind === 'lend', isNew = !DB.loans.some(x => x.id === loanSheet.id);
+  $('#loanSheetTitle').textContent = (isNew ? '新增' : '編輯') + (isLend ? '借出' : '貸款');
+  $('#loanFields').hidden = isLend; $('#lendFields').hidden = !isLend;
+  $('#loanSheetDelete').hidden = isNew;
+  $('#lnNote').value = loanSheet.note || '';
+  if (isLend) {
+    $('#ldName').value = loanSheet.name || ''; $('#ldAmount').value = loanSheet.amount || ''; $('#ldDate').value = loanSheet.date || today();
+    renderLendHistory();
+  } else {
+    $('#lnName').value = loanSheet.name || ''; $('#lnType').value = loanSheet.loanType || '車貸';
+    $('#lnAmount').value = loanSheet.amount || ''; $('#lnPayDay').value = loanSheet.payDay || '';
+    $('#lnNextDue').value = loanSheet.nextDue || ''; $('#lnTotal').value = loanSheet.total || '';
+    $('#lnStart').value = loanSheet.startMonth || ''; $('#lnMyTotal').value = loanSheet.myTotal && loanSheet.myTotal !== loanSheet.total ? loanSheet.myTotal : '';
+    $('#lnMyPaid').value = loanSheet.myPaid != null ? loanSheet.myPaid : '';
+    updateLoanPreview();
+  }
+  $('#loanSheet').hidden = false;
+  document.body.classList.add('sheet-open');
+}
+function closeLoanSheet() { $('#loanSheet').hidden = true; document.body.classList.remove('sheet-open'); loanSheet = null; }
+const numVal = sel => Math.max(0, Math.round(Number($(sel).value) || 0));
+function readLoanForm() {
+  const r = loanSheet;
+  r.note = $('#lnNote').value.trim();
+  if (r.kind === 'lend') {
+    r.name = $('#ldName').value.trim(); r.amount = numVal('#ldAmount'); r.date = $('#ldDate').value || today();
+    r.repaid = (r.history || []).reduce((s, h) => s + (Number(h.amount) || 0), 0);
+  } else {
+    r.name = $('#lnName').value.trim(); r.loanType = $('#lnType').value; r.amount = numVal('#lnAmount');
+    r.payDay = Math.min(31, numVal('#lnPayDay')); r.total = numVal('#lnTotal'); r.startMonth = $('#lnStart').value || '';
+    r.myTotal = numVal('#lnMyTotal') || r.total; r.myPaid = Math.min(numVal('#lnMyPaid'), r.myTotal || 600);
+    r.nextDue = $('#lnNextDue').value || (r.payDay ? defaultNextDue(r.payDay) : '');
+  }
+  return r;
+}
+function updateLoanPreview() {
+  if (!loanSheet || loanSheet.kind === 'lend') return;
+  const r = readLoanForm(), c = loanCalc(r);
+  $('#lnPreview').innerHTML = r.amount && c.myTotal
+    ? '我還要付 <b>' + c.myRemain + '</b> 期，共 <b>' + money(c.myRemainAmt) + '</b>' + (c.myFinish ? '，預計 ' + ymLabel(c.myFinish) + ' 付完' : '') +
+      (c.wholeRemain != null ? '。整筆貸款 ' + ymLabel(c.wholeEnd) + ' 還清' : '') + '。'
+    : '填入月付金和期數，這裡會算出還要付多少。';
+}
+['#lnAmount', '#lnPayDay', '#lnNextDue', '#lnTotal', '#lnStart', '#lnMyTotal', '#lnMyPaid'].forEach(s => $(s).addEventListener('input', updateLoanPreview));
+$('#lnPayDay').addEventListener('change', () => { if (!$('#lnNextDue').value && numVal('#lnPayDay')) { $('#lnNextDue').value = defaultNextDue(numVal('#lnPayDay')); updateLoanPreview(); } });
+function renderLendHistory() {
+  const h = (loanSheet.history || []).slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  loanSheet.history = h;
+  $('#ldHistory').innerHTML = (h.length ? '<ul class="lend-hist">' + h.map((x, i) =>
+    '<li><span>' + (x.date ? dayLabel(x.date) : '') + '</span><b>' + money(x.amount) + '</b><button class="del-x" type="button" data-hist-del="' + i + '" aria-label="刪除這筆還款">×</button></li>').join('') + '</ul>'
+    : '<p class="hint">還沒有還款紀錄。在清單上按「收到還款」就會記在這裡。</p>');
+}
+$('#ldHistory').addEventListener('click', e => {
+  const b = e.target.closest('[data-hist-del]');
+  if (!b) return;
+  loanSheet.history.splice(Number(b.dataset.histDel), 1);
+  renderLendHistory();
+});
+
+$('#loanSheetSave').addEventListener('click', () => {
+  const r = readLoanForm();
+  if (!r.name) { toast(r.kind === 'lend' ? '請填寫借給誰' : '請填寫貸款名稱'); return; }
+  if (!(r.amount > 0)) { toast(r.kind === 'lend' ? '請填寫借出金額' : '請填寫月付金'); return; }
+  if (r.kind === 'loan' && !(r.myTotal > 0)) { toast('請填寫總期數或我要付幾期'); return; }
+  const isNew = !DB.loans.some(x => x.id === r.id);
+  saveLoan(r);
+  closeLoanSheet(); renderLoans();
+  toast(isNew ? '✅ 已新增' : '✅ 已更新');
+});
+$('#loanSheetCancel').addEventListener('click', closeLoanSheet);
+$('#loanSheet').addEventListener('click', e => { if (e.target.id === 'loanSheet') closeLoanSheet(); });
+$('#loanSheetDelete').addEventListener('click', async () => {
+  if (!loanSheet) return;
+  const r = loanSheet;
+  if (!await ask({ title: '刪除「' + r.name + '」', message: '刪除後這筆' + (r.kind === 'lend' ? '借出和還款紀錄' : '貸款進度') + '就不見了。', ok: '刪除', danger: true })) return;
+  DB.loans = DB.loans.filter(x => x.id !== r.id);
+  queueDel('loans', r.id); changed();
+  closeLoanSheet(); renderLoans(); toast('已刪除');
+});
+
+$('#view-loans').addEventListener('click', async e => {
+  const add = e.target.closest('[data-loan-add]');
+  if (add) {
+    const kind = add.dataset.loanAdd;
+    openLoanSheet(kind === 'lend'
+      ? { id: uid('L'), kind: 'lend', name: '', amount: 0, date: today(), repaid: 0, history: [], note: '' }
+      : { id: uid('L'), kind: 'loan', name: '', loanType: '車貸', amount: 0, payDay: 0, total: 0, startMonth: '', myTotal: 0, myPaid: 0, nextDue: '', note: '' });
+    return;
+  }
+  const pay = e.target.closest('[data-loan-pay]');
+  if (pay) {
+    const l = DB.loans.find(x => x.id === pay.dataset.loanPay);
+    if (!l) return;
+    const c = loanCalc(l);
+    if (!c.myRemain) return;
+    l.myPaid = (l.myPaid || 0) + 1;
+    l.nextDue = c.myRemain - 1 > 0 ? addMonthsKeepDay(l.nextDue || defaultNextDue(l.payDay), 1, l.payDay) : '';
+    saveLoan(l); renderLoans();
+    toast(c.myRemain - 1 > 0 ? '✅ 已繳第 ' + l.myPaid + ' 期，還剩 ' + (c.myRemain - 1) + ' 期' : '🎉 「' + l.name + '」我的部分付完了！', 3000);
+    return;
+  }
+  const rep = e.target.closest('[data-lend-repay]');
+  if (rep) {
+    const l = DB.loans.find(x => x.id === rep.dataset.lendRepay);
+    if (!l) return;
+    const v = await ask({ title: l.name + ' 還錢了', message: '還欠 ' + money(lendRemain(l)) + '，這次還了多少？', icon: 'hand', ok: '記下',
+      input: { value: lendRemain(l), prefix: '$', numeric: true } });
+    if (v == null) return;
+    const n = Math.round(Number(String(v).replace(/[^\d.]/g, '')) || 0);
+    if (!(n > 0)) { toast('請輸入金額'); return; }
+    l.history = (l.history || []).concat([{ date: today(), amount: n }]);
+    l.repaid = l.history.reduce((s, h) => s + (Number(h.amount) || 0), 0);
+    saveLoan(l); renderLoans();
+    toast(lendRemain(l) ? '✅ 已記下，還欠 ' + money(lendRemain(l)) : '🎉 ' + l.name + ' 已經還清了', 3000);
+    return;
+  }
+  const edit = e.target.closest('[data-loan-edit]');
+  if (edit) { const l = DB.loans.find(x => x.id === edit.dataset.loanEdit); if (l) openLoanSheet(l); }
+});
+
 /* ================= 設定頁 ================= */
 async function savePrefs() {
   if (isDemo()) return;
@@ -2316,7 +2584,7 @@ $('#syncNowBtn').addEventListener('click', async () => {
 $('#restoreBtn').addEventListener('click', async () => {
   if (isDemo()) { toast('請先完成連線設定'); return; }
   if (!await ask({ title: '從雲端還原', message: '從 Google 試算表把所有記帳和訂閱下載回這支手機。\n手機上還沒備份的資料會先上傳，不會遺失。', ok: '開始還原', icon: 'cloud' })) return;
-  if (await syncNow({ full: true, loud: true })) toast('✅ 還原完成，共 ' + DB.expenses.length + ' 筆記帳、' + DB.subs.length + ' 項訂閱', 3500);
+  if (await syncNow({ full: true, loud: true })) toast('✅ 還原完成，共 ' + DB.expenses.length + ' 筆記帳、' + DB.subs.length + ' 項訂閱、' + DB.loans.length + ' 筆貸款／借出', 3500);
 });
 
 document.querySelectorAll('[data-speed]').forEach(b => b.addEventListener('click', () => {
@@ -2445,6 +2713,8 @@ function renderLocal() {
   renderHome();
   if (currentView === 'ledger') renderLedger();
   if (currentView === 'subs') renderSubs();
+  if (currentView === 'loans') renderLoans();
+  renderLoansSummary();
   updateBadge();
 }
 function loadOnline() {
@@ -2494,6 +2764,14 @@ function armBack() {
   if (backArmed) return;
   try { history.pushState({ vnBack: 1 }, ''); backArmed = true; } catch (e) { /* 不支援就算了 */ }
 }
+/* ===== 漢堡選單（私人項目藏在這裡） ===== */
+function openMenu() { $('#sideMenu').hidden = false; $('#menuScrim').hidden = false; }
+function closeMenu() { $('#sideMenu').hidden = true; $('#menuScrim').hidden = true; }
+$('#menuBtn').addEventListener('click', () => { $('#sideMenu').hidden ? openMenu() : closeMenu(); });
+$('#menuScrim').addEventListener('click', closeMenu);
+document.querySelectorAll('[data-menu]').forEach(b => b.addEventListener('click', () => { closeMenu(); showView(b.dataset.menu); }));
+$('#loansBack').addEventListener('click', () => showView(loansFrom || 'home'));
+
 function goBack() {
   const dlg = [...document.querySelectorAll('.dialog:not(.closing)')].pop();
   if (dlg && dlg._cancel) { dlg._cancel(); return true; }
@@ -2501,6 +2779,9 @@ function goBack() {
   if (!$('#sheet').hidden) { closeSheet(); return true; }
   if (!$('#eventSheet').hidden) { closeEventSheet(); return true; }
   if (!$('#todoSheet').hidden) { closeTodoSheet(); return true; }
+  if (!$('#loanSheet').hidden) { closeLoanSheet(); return true; }
+  if (!$('#sideMenu').hidden) { closeMenu(); return true; }
+  if (currentView === 'loans') { showView(loansFrom || 'home'); return true; }
   if (currentView === 'subs') {
     if (subEditing) { subEditing = null; renderSubs(); } else showView('ledger');
     return true;

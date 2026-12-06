@@ -830,3 +830,40 @@ details.panel.collapsible[open] summary::after { transform: rotate(-135deg) tran
 .miss-tag.ai { background: #e9ecdf; color: var(--pos); }
 .miss-text { flex: 1; min-width: 0; color: var(--ink); word-break: break-all; }
 .miss-date { flex: none; font-size: 12px; color: var(--muted); }
+
+/* ===== 1.17 貸款與借出 ===== */
+.loan-card { background: var(--card); border-radius: 18px; box-shadow: var(--shadow); padding: 14px 16px; margin: 10px 0; cursor: pointer; }
+.loan-card.overdue { box-shadow: inset 3px 0 0 var(--neg), var(--shadow); }
+.loan-card.done { opacity: .6; }
+.loan-top { display: flex; align-items: center; gap: 12px; }
+.loan-right { text-align: right; flex: none; }
+.loan-right b { display: block; font-size: 18px; color: var(--ink); }
+.loan-right span { font-size: 11.5px; color: var(--muted); }
+.loan-bar { height: 8px; border-radius: 99px; background: #efe7dc; margin: 12px 0 8px; overflow: hidden; }
+.loan-bar i { display: block; height: 100%; border-radius: 99px; transition: width .3s; }
+.loan-meta { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; color: var(--muted); flex-wrap: wrap; }
+.loan-meta b { color: var(--ink); }
+.loan-whole { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.loan-actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.loan-actions .due { font-size: 13px; color: var(--text); }
+.loan-actions .due.late { color: var(--neg); font-weight: 700; }
+.form-group-title { font-size: 12.5px; font-weight: 700; color: var(--accent); margin: 16px 0 -4px; letter-spacing: .03em; }
+.lend-hist { list-style: none; margin: 8px 0 0; padding: 0; }
+.lend-hist li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.lend-hist li:first-child { border-top: none; }
+.lend-hist li span { flex: 1; color: var(--muted); }
+.lend-hist li b { color: var(--pos); }
+#lnPreview { background: var(--accent-soft); color: var(--text); border-radius: 12px; padding: 10px 12px; margin-top: 14px; font-size: 13px; line-height: 1.6; }
+#lnPreview b { color: var(--accent); }
+
+/* ===== 1.17 漢堡選單 ===== */
+.top-right { display: flex; align-items: center; gap: 8px; }
+.menu-btn { width: 38px; height: 38px; border-radius: 12px; border: 1px solid var(--card-line); background: var(--card); color: var(--ink); display: grid; place-items: center; cursor: pointer; padding: 0; }
+.menu-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.menu-scrim { position: fixed; inset: 0; z-index: 30; background: rgba(46, 38, 33, .18); }
+.side-menu { position: fixed; z-index: 31; top: calc(64px + env(safe-area-inset-top)); right: max(12px, calc(50% - 268px)); width: min(300px, calc(100% - 24px)); background: var(--card); border: 1px solid var(--card-line); border-radius: 18px; box-shadow: 0 12px 32px rgba(46, 38, 33, .18); padding: 6px; }
+.menu-item { width: 100%; display: flex; align-items: center; gap: 12px; text-align: left; font: inherit; color: inherit; background: none; border: 0; border-radius: 12px; padding: 10px; cursor: pointer; }
+.menu-item:active { background: #f3ece3; }
+.menu-item .main { flex: 1; display: flex; flex-direction: column; }
+.menu-item .t { font-weight: 700; color: var(--ink); }
+.menu-item .sub { font-size: 12px; color: var(--muted); }

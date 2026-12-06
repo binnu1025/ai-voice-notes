@@ -348,7 +348,8 @@ function normalizeItem_(it, cats) {
   if (it.type === 'todo') {
     const due = /^\d{4}-\d{2}-\d{2}$/.test(it.due || '') ? it.due : '';
     const t = /^\d{1,2}:\d{2}$/.test(it.dueTime || '') ? ('0' + it.dueTime).slice(-5) : '';
-    return { type: 'todo', title: String(it.title || '未命名待辦').slice(0, 200), due: due || (t ? today : ''), dueTime: t, note: String(it.note || '') };
+    const repeat = REPEATS.indexOf(it.repeat) >= 0 ? it.repeat : '';
+    return { type: 'todo', title: String(it.title || '未命名待辦').slice(0, 200), due: due || ((t || repeat) ? today : ''), dueTime: t, note: String(it.note || ''), repeat: repeat };
   }
   if (it.type === 'subscription') {
     const list = (cats || getCategories_()).expense;
@@ -456,6 +457,39 @@ const COLLECTIONS = {
         calendarId: String(r.calendarId || ''), updatedAt: Number(r.updatedAt) || Date.now()
       });
     }
+  }
+};
+// 貸款（我要還的，只追蹤進度、不進記帳）與借出（別人欠我的）
+COLLECTIONS.loans = {
+  tab: '貸款借出',
+  headers: ['ID', '類型', '名稱', '種類', '金額', '扣款日', '總期數', '起始月份', '我負責期數', '我已付期數', '下次扣款日', '已還金額', '還款紀錄', '日期', '備註', '更新時間', '同步時間'],
+  textCols: [8, 11, 14],
+  toRow: r => [r.id, r.kind === 'lend' ? '借出' : '貸款', r.name, r.loanType || '', r.amount, r.payDay || '', r.total || '', r.startMonth || '',
+    r.myTotal || '', r.myPaid || 0, r.nextDue || '', r.repaid || 0, JSON.stringify(r.history || []), r.date || '', r.note || '', r.updatedAt || 0],
+  fromRow: v => {
+    const d = x => x instanceof Date ? Utilities.formatDate(x, TZ, 'yyyy-MM-dd') : String(x || '');
+    let hist = [];
+    try { hist = JSON.parse(v[12] || '[]'); } catch (e) { hist = []; }
+    return {
+      id: String(v[0]), kind: v[1] === '借出' ? 'lend' : 'loan', name: String(v[2] || ''), loanType: String(v[3] || ''),
+      amount: Number(v[4]) || 0, payDay: Number(v[5]) || 0, total: Number(v[6]) || 0,
+      startMonth: v[7] instanceof Date ? Utilities.formatDate(v[7], TZ, 'yyyy-MM') : String(v[7] || ''),
+      myTotal: Number(v[8]) || 0, myPaid: Number(v[9]) || 0, nextDue: d(v[10]), repaid: Number(v[11]) || 0,
+      history: Array.isArray(hist) ? hist : [], date: d(v[13]), note: String(v[14] || ''), updatedAt: Number(v[15]) || 0
+    };
+  },
+  clean: r => {
+    if (!r.id || !String(r.name || '').trim()) return null;
+    const n = (x, max) => Math.max(0, Math.min(max, Math.round(Number(x) || 0)));
+    const ymd = x => /^\d{4}-\d{2}-\d{2}$/.test(x || '') ? x : '';
+    return {
+      id: String(r.id), kind: r.kind === 'lend' ? 'lend' : 'loan', name: String(r.name).trim().slice(0, 60), loanType: String(r.loanType || '').slice(0, 10),
+      amount: Math.abs(Number(r.amount)) || 0, payDay: n(r.payDay, 31), total: n(r.total, 600),
+      startMonth: /^\d{4}-\d{2}$/.test(r.startMonth || '') ? r.startMonth : '',
+      myTotal: n(r.myTotal, 600), myPaid: n(r.myPaid, 600), nextDue: ymd(r.nextDue), repaid: Math.abs(Number(r.repaid)) || 0,
+      history: (Array.isArray(r.history) ? r.history : []).slice(0, 500).map(h => ({ date: ymd(h.date), amount: Math.abs(Number(h.amount)) || 0 })),
+      date: ymd(r.date), note: String(r.note || '').slice(0, 200), updatedAt: Number(r.updatedAt) || Date.now()
+    };
   }
 };
 const TOMB_TAB = '_刪除紀錄';
@@ -620,18 +654,41 @@ function nextBilling_(sub) {
 
 const TODO_MARK = '🎤 語音記事';
 
-function buildTodoNotes_(note, calId, time) {
-  return [note || '', TODO_MARK + (time ? ' [time:' + time + ']' : '') + (calId ? ' [cal:' + calId + ']' : '')].filter(Boolean).join('\n\n');
+const REPEATS = ['day', 'week', 'month', 'year']; // 週期待辦：每天／每週／每月／每年
+
+function buildTodoNotes_(note, calId, time, repeat) {
+  return [note || '', TODO_MARK + (time ? ' [time:' + time + ']' : '') + (calId ? ' [cal:' + calId + ']' : '') + (repeat ? ' [repeat:' + repeat + ']' : '')].filter(Boolean).join('\n\n');
+}
+
+/** 週期待辦的下一次日期：從這次的期限往後推一個週期；拖太久就推到今天以後 */
+function nextRepeatDue_(due, repeat) {
+  const today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+  const base = due || today;
+  const anchor = Number(base.slice(8, 10));
+  const step = d => {
+    const p = d.split('-').map(Number);
+    let y = p[0], m = p[1];
+    if (repeat === 'day' || repeat === 'week') {
+      return Utilities.formatDate(new Date(Date.UTC(y, m - 1, p[2] + (repeat === 'day' ? 1 : 7))), 'UTC', 'yyyy-MM-dd');
+    }
+    if (repeat === 'year') y++; else if (++m > 12) { m = 1; y++; }
+    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return y + '-' + ('0' + m).slice(-2) + '-' + ('0' + Math.min(anchor, last)).slice(-2);
+  };
+  let next = step(base);
+  for (let i = 0; i < 400 && next < today; i++) next = step(next);
+  return next;
 }
 
 function readTodo_(t) {
   const notes = t.notes || '';
   const time = (notes.match(/\[time:(\d{2}:\d{2})\]/) || [])[1] || '';
   const calId = (notes.match(/\[cal:([^\]]+)\]/) || [])[1] || '';
+  const repeat = (notes.match(/\[repeat:(day|week|month|year)\]/) || [])[1] || '';
   return {
     id: t.id, title: t.title || '', due: t.due ? String(t.due).slice(0, 10) : '', dueTime: time,
     note: notes.split('\n').filter(l => l.indexOf(TODO_MARK) < 0).join('\n').trim(),
-    done: t.status === 'completed', completedAt: t.completed || '', calId: calId, fromApp: notes.indexOf(TODO_MARK) >= 0
+    done: t.status === 'completed', completedAt: t.completed || '', calId: calId, repeat: repeat, fromApp: notes.indexOf(TODO_MARK) >= 0
   };
 }
 
@@ -660,7 +717,7 @@ function createTodoReminder_(title, due, dueTime) {
 function addTodo_(it) {
   let calId = '';
   if (it.due && it.dueTime) calId = createTodoReminder_(it.title, it.due, it.dueTime);
-  const task = { title: it.title, notes: buildTodoNotes_(it.note, calId, it.dueTime) };
+  const task = { title: it.title, notes: buildTodoNotes_(it.note, calId, it.dueTime, it.repeat) };
   if (it.due) task.due = it.due + 'T00:00:00.000Z';
   return readTodo_(Tasks.Tasks.insert(task, '@default'));
 }
@@ -673,6 +730,8 @@ function updateTodo_(id, raw) {
   const dueTime = raw.dueTime !== undefined ? (/^\d{1,2}:\d{2}$/.test(raw.dueTime || '') ? ('0' + raw.dueTime).slice(-5) : '') : old.dueTime;
   if (dueTime && !due) due = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
   const note = raw.note !== undefined ? String(raw.note || '') : old.note;
+  const repeat = raw.repeat !== undefined ? (REPEATS.indexOf(raw.repeat) >= 0 ? raw.repeat : '') : old.repeat;
+  if (repeat && !due) due = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
 
   let calId = old.calId;
   if (due !== old.due || dueTime !== old.dueTime) {
@@ -687,7 +746,7 @@ function updateTodo_(id, raw) {
   const patch = {
     title: title,
     due: due ? (due + 'T00:00:00.000Z') : null,
-    notes: buildTodoNotes_(note, calId, dueTime)
+    notes: buildTodoNotes_(note, calId, dueTime, repeat)
   };
   return readTodo_(Tasks.Tasks.patch(patch, '@default', id));
 }
@@ -708,9 +767,14 @@ function completeTodo_(id, done) {
   } else if (t.due && t.dueTime && tpe_(t.due, t.dueTime) > new Date()) {
     removeTodoReminder_(t.calId, false);
     const calId = createTodoReminder_(t.title, t.due, t.dueTime);
-    patch.notes = buildTodoNotes_(t.note, calId, t.dueTime);
+    patch.notes = buildTodoNotes_(t.note, calId, t.dueTime, t.repeat);
   }
-  return readTodo_(Tasks.Tasks.patch(patch, '@default', id));
+  const res = readTodo_(Tasks.Tasks.patch(patch, '@default', id));
+  // 週期待辦：這次做完就自動排好下一次
+  if (done && !t.done && t.repeat) {
+    res.next = addTodo_({ title: t.title, note: t.note, due: nextRepeatDue_(t.due, t.repeat), dueTime: t.dueTime, repeat: t.repeat });
+  }
+  return res;
 }
 
 function deleteTodo_(id) {

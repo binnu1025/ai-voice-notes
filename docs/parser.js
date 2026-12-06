@@ -322,9 +322,8 @@
     const multiNumSuspect = remainingNums.length >= 2 ? '單句含多個數字但只拆出一筆，若判錯可按交給 AI 重判' : '';
 
     // 訂閱
-    if (SUB_RE.test(t)) {
+    if (SUB_RE.test(t) && findAmount(rest)) { // 沒有金額的「每月 5 號繳電費」交給下面的週期待辦
       const amt = findAmount(rest);
-      if (!amt) return null;
       const yearly = /年費|每年|一年/.test(t);
       const dayM = t.match(new RegExp('(?:每月|每個月|月)?\\s*(' + NUM + ')\\s*(?:號|日)'));
       let day = dayM ? cnToNum(dayM[1]) : (dateHit && dateHit.date ? Number(dateHit.date.slice(8, 10)) : now.getDate());
@@ -382,14 +381,18 @@
       };
     }
 
+    // 週期：每天／每週X／每月N號／每年
+    const repeat = /每天|每日|天天/.test(t) ? 'day' : /每(?:個)?(?:週|周|星期|禮拜)/.test(t) ? 'week' : /每(?:個)?月/.test(t) ? 'month' : /每年/.test(t) ? 'year' : '';
+
     // 待辦
-    if (TODO_RE.test(t) || (!times.length && !EVENT_RE.test(t) && dateHit && /繳|付|交|買|寄|領|拿|訂|預約|回覆|回電|打給|打電話|處理|準備|完成|整理|申請|報名|換|修|洗|倒/.test(t))) {
-      const title = clean(rest.replace(/^(請)?(提醒我|提醒|記得要|記得|別忘了|不要忘記|不要忘了|待辦|要記得)/, ' ').replace(/(提醒我|記得要|記得|別忘了|待辦)/g, ' ').replace(/^(我|要|去|得)+/, ''));
+    if (TODO_RE.test(t) || (repeat && !amt) || (!times.length && !EVENT_RE.test(t) && dateHit && /繳|付|交|買|寄|領|拿|訂|預約|回覆|回電|打給|打電話|處理|準備|完成|整理|申請|報名|換|修|洗|倒/.test(t))) {
+      const title = clean(rest.replace(/^(請)?(提醒我|提醒|記得要|記得|別忘了|不要忘記|不要忘了|待辦|要記得)/, ' ').replace(/(提醒我|記得要|記得|別忘了|待辦)/g, ' ')
+        .replace(/每(?:個)?(?:週|周|星期|禮拜)|每(?:個)?月|每天|每日|天天|每年|每(?=\s)|每$/g, ' ').replace(/^\s*(我|要|去|得)+/, ''));
       if (!title) return null;
       const dueTime = times[0] ? times[0].hhmm : '';
-      const due = dateHit ? resolveFutureDate(dateHit, now) : (dueTime ? today : '');
+      const due = dateHit ? resolveFutureDate(dateHit, now) : ((dueTime || repeat) ? today : '');
       return {
-        item: { type: 'todo', title: title, due: due, dueTime: dueTime, note: '' },
+        item: { type: 'todo', title: title, due: due, dueTime: dueTime, note: '', repeat: repeat },
         suspect: multiNumSuspect
       };
     }

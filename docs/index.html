@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#f3efe9">
   <title>語音記事</title>
-  <link rel="manifest" href="manifest.webmanifest?v=26">
-  <link rel="icon" href="icons/cat-app-192.png?v=26">
-  <link rel="apple-touch-icon" href="icons/cat-app-192.png?v=26">
-  <link rel="stylesheet" href="style.css?v=26">
+  <link rel="manifest" href="manifest.webmanifest?v=27">
+  <link rel="icon" href="icons/cat-app-192.png?v=27">
+  <link rel="apple-touch-icon" href="icons/cat-app-192.png?v=27">
+  <link rel="stylesheet" href="style.css?v=27">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -40,6 +40,12 @@
       <symbol id="i-c-phone" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></symbol>
       <symbol id="i-c-dots" viewBox="0 0 24 24"><circle cx="8" cy="10.5" r="1.4"/><circle cx="12" cy="8.5" r="1.4"/><circle cx="16" cy="10.5" r="1.4"/><path d="M8.5 15.2c0-1.6 1.5-2.7 3.5-2.7s3.5 1.1 3.5 2.7c0 1.4-1.5 2.3-3.5 2.3s-3.5-.9-3.5-2.3z"/></symbol>
       <symbol id="i-paw" viewBox="0 0 24 24"><circle cx="7" cy="9.5" r="1.7"/><circle cx="10.6" cy="6.8" r="1.7"/><circle cx="14.4" cy="6.8" r="1.7"/><circle cx="17.5" cy="9.8" r="1.6"/><path d="M8 15.8c0-2 1.8-3.6 4-3.6s4 1.6 4 3.6c0 1.7-1.6 2.7-4 2.7s-4-1-4-2.7z"/></symbol>
+      <symbol id="i-car" viewBox="0 0 24 24"><path d="M4 15.5V12l2-5h12l2 5v3.5a1 1 0 0 1-1 1h-1.5M6.5 16.5H5a1 1 0 0 1-1-1M4 12h16M9.5 16.5h5"/><circle cx="7.5" cy="16.5" r="1.8"/><circle cx="16.5" cy="16.5" r="1.8"/></symbol>
+      <symbol id="i-moto" viewBox="0 0 24 24"><circle cx="6" cy="16.5" r="3"/><circle cx="18" cy="16.5" r="3"/><path d="M9 16.5h6l-2-6h-3M13 10.5h3l2 6M15.5 7h2"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
+      <symbol id="i-bank" viewBox="0 0 24 24"><path d="M3.5 9.5 12 4l8.5 5.5M5 9.5h14M6.5 9.5v8M10 9.5v8M14 9.5v8M17.5 9.5v8M4 20h16"/></symbol>
+      <symbol id="i-hand" viewBox="0 0 24 24"><path d="M3.5 13.5h3l3.5-1.5h3.5a1.5 1.5 0 0 1 0 3H11m2 0 5.2-2.4a1.6 1.6 0 0 1 1.6 2.7L14 19H7l-3.5-1.5"/><circle cx="15" cy="6.5" r="2.5"/></symbol>
       <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/></symbol>
       <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.2"/></symbol>
       <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 9.6 4.5 4.5 0 0 0 7 18.5z"/></symbol>
@@ -61,8 +67,19 @@
       <div id="greet" class="greet">早安</div>
       <h1 id="title">語音記事</h1>
     </div>
-    <button id="badge" class="badge" type="button" hidden></button>
+    <div class="top-right">
+      <button id="badge" class="badge" type="button" hidden></button>
+      <button id="menuBtn" class="menu-btn" type="button" aria-label="更多"><svg><use href="#i-menu"/></svg></button>
+    </div>
   </header>
+  <div id="menuScrim" class="menu-scrim" hidden></div>
+  <div id="sideMenu" class="side-menu" hidden>
+    <button class="menu-item" data-menu="loans">
+      <span class="link-ico"><svg><use href="#i-bank"/></svg></span>
+      <span class="main"><span class="t">貸款與借出</span><span class="sub">車貸、信貸、別人跟我借的錢</span></span>
+      <svg class="chev"><use href="#i-lock"/></svg>
+    </button>
+  </div>
 
   <main>
     <!-- 首頁 -->
@@ -189,7 +206,7 @@
 
     <!-- 訂閱 -->
     <section id="view-subs" class="view">
-      <button class="text-btn back" data-goto="ledger"><svg><use href="#i-left"/></svg>記帳</button>
+      <button class="text-btn back" id="loansBack"><svg><use href="#i-left"/></svg>返回</button>
       <div class="stats two">
         <div><span>每月固定支出</span><b id="subsMonthly">$0</b></div>
         <div><span>一年總計</span><b id="subsYearly">$0</b></div>
@@ -200,6 +217,26 @@
       </div>
       <div id="subEditor"></div>
       <div id="subsList"></div>
+    </section>
+
+    <!-- 貸款與借出（只追蹤進度，不進記帳） -->
+    <section id="view-loans" class="view">
+      <button class="text-btn back" id="loansBack"><svg><use href="#i-left"/></svg>返回</button>
+      <div class="stats">
+        <div><span>我還要付</span><b id="loanRemain">$0</b></div>
+        <div><span>每月要付</span><b id="loanMonthly">$0</b></div>
+        <div><span>別人欠我</span><b id="lendRemain">$0</b></div>
+      </div>
+      <p class="hint">這裡只記進度，不會記進記帳。每期繳完按「已繳這期」，就會更新還剩幾期。</p>
+      <div class="section-head"><h2>貸款</h2>
+        <button class="text-btn" data-loan-add="loan"><svg><use href="#i-plus"/></svg>新增</button>
+      </div>
+      <div id="loanList"></div>
+      <div class="section-head"><h2>借出</h2>
+        <button class="text-btn" data-loan-add="lend"><svg><use href="#i-plus"/></svg>新增</button>
+      </div>
+      <div id="lendList"></div>
+      <div id="loanDoneList"></div>
     </section>
 
     <!-- 記事：行事曆 + 待辦 -->
@@ -404,6 +441,50 @@
     </div>
   </div>
 
+  <!-- 貸款／借出（新增／編輯） -->
+  <div id="loanSheet" class="sheet" hidden>
+    <div class="sheet-card edit-sheet" role="dialog" aria-label="貸款或借出">
+      <div class="sheet-head">
+        <button class="text-btn" id="loanSheetCancel" type="button">取消</button>
+        <b id="loanSheetTitle">貸款</b>
+        <button class="btn small primary" id="loanSheetSave" type="button">儲存</button>
+      </div>
+      <div class="edit-sheet-body">
+        <div id="loanFields">
+          <label>名稱<input id="lnName" maxlength="60" placeholder="例如：Rav4 車貸"></label>
+          <div class="grid2">
+            <label>種類<select id="lnType"><option>車貸</option><option>機車貸</option><option>信貸</option><option>房貸</option><option>其他</option></select></label>
+            <label>月付金<input id="lnAmount" type="number" inputmode="numeric" placeholder="例如 11437"></label>
+            <label>每月幾號扣款<input id="lnPayDay" type="number" inputmode="numeric" min="1" max="31" placeholder="例如 3"></label>
+            <label>下次扣款日<input id="lnNextDue" type="date"></label>
+          </div>
+          <div class="form-group-title">整筆貸款</div>
+          <div class="grid2">
+            <label>總期數<input id="lnTotal" type="number" inputmode="numeric" placeholder="例如 72"></label>
+            <label>第一期月份<input id="lnStart" type="month"></label>
+          </div>
+          <div class="form-group-title">我負責的部分</div>
+          <div class="grid2">
+            <label>我要付幾期<input id="lnMyTotal" type="number" inputmode="numeric" placeholder="空白＝全部"></label>
+            <label>我已付幾期<input id="lnMyPaid" type="number" inputmode="numeric" placeholder="例如 11"></label>
+          </div>
+          <p class="hint" id="lnPreview"></p>
+        </div>
+        <div id="lendFields">
+          <label>借給誰<input id="ldName" maxlength="60" placeholder="例如：小明"></label>
+          <div class="grid2">
+            <label>借出金額<input id="ldAmount" type="number" inputmode="numeric" placeholder="例如 5000"></label>
+            <label>借出日期<input id="ldDate" type="date"></label>
+          </div>
+          <div class="form-group-title">還款紀錄</div>
+          <div id="ldHistory"></div>
+        </div>
+        <label>備註<input id="lnNote" maxlength="200" placeholder="選填，例如車牌、誰一起分攤"></label>
+      </div>
+      <button class="btn block danger" id="loanSheetDelete" type="button">刪除</button>
+    </div>
+  </div>
+
   <!-- 行程（新增／編輯） -->
   <div id="eventSheet" class="sheet" hidden>
     <div class="sheet-card edit-sheet" role="dialog" aria-label="行程">
@@ -442,7 +523,10 @@
           <label>期限日期（可空白）<input id="tdDue" type="date"></label>
           <label>提醒時間（可空白）<input id="tdTime" type="time"></label>
         </div>
-        <label>備註<input id="tdNote" maxlength="200" placeholder="選填"></label>
+        <div class="grid2">
+          <label>重複<select id="tdRepeat"></select></label>
+          <label>備註<input id="tdNote" maxlength="200" placeholder="選填"></label>
+        </div>
         <button class="btn block" id="todoTomorrowBtn" type="button">順延到明天</button>
       </div>
       <button class="btn block danger" id="todoSheetDelete" type="button">刪除這筆待辦</button>
@@ -458,7 +542,7 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script src="parser.js?v=26"></script>
-  <script src="app.js?v=26"></script>
+  <script src="parser.js?v=27"></script>
+  <script src="app.js?v=27"></script>
 </body>
 </html>
