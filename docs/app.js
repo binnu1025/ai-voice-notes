@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.22';
+const APP_VERSION = '1.23';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -2247,10 +2247,18 @@ function loanCalc(l) {
     wholeRemain = Math.max(0, Math.min(l.total, l.total - elapsed));
     wholeEnd = addMonthsKeepDay(l.startMonth + '-01', l.total - 1, 1).slice(0, 7);
   }
+  const estPaid = wholeRemain != null ? l.total - wholeRemain : null; // 依月份推算的已繳期數
+  // 別人在繳、但我有按「已繳這期」或填了已繳幾期：以實際紀錄為準
+  const tracked = !!(l.payBy && l.total && ((l.myPaid || 0) > 0 || l.nextDue));
+  if (tracked) {
+    wholeRemain = Math.max(0, l.total - Math.min(l.total, l.myPaid || 0));
+    wholeEnd = wholeRemain ? (l.nextDue ? addMonthsKeepDay(l.nextDue, wholeRemain - 1, l.payDay).slice(0, 7) : wholeEnd) : '';
+  }
+  const wholePaid = wholeRemain != null ? l.total - wholeRemain : null;
   return {
     myTotal, myRemain, myRemainAmt: myRemain * (l.amount || 0), myFinish,
     pct: myTotal ? Math.min(100, (l.myPaid || 0) / myTotal * 100) : 0,
-    overdue: !!(myRemain && l.nextDue && l.nextDue < today()), wholeRemain, wholeEnd,
+    overdue: !!((myRemain || (tracked && wholeRemain)) && l.nextDue && l.nextDue < today()), wholeRemain, wholeEnd, wholePaid, estPaid, tracked,
     wholeRemainAmt: wholeRemain != null ? wholeRemain * (l.amount || 0) : null,
     allDone: !myRemain && !wholeRemain // 我的部分付完，且整筆也還清（或沒填整筆資料）
   };
@@ -2302,8 +2310,8 @@ function loanCard(l) {
 
 // 別人用我的名字借、由別人在繳：只看整筆進度，沒有「已繳這期」
 function loanOtherCard(l, c, color) {
-  const paid = c.wholeRemain != null ? l.total - c.wholeRemain : 0, pct = l.total ? paid / l.total * 100 : 0;
-  return '<div class="loan-card' + (c.allDone ? ' done' : '') + '" data-loan-edit="' + esc(l.id) + '">' +
+  const paid = c.wholePaid || 0, pct = l.total ? paid / l.total * 100 : 0;
+  return '<div class="loan-card' + (c.overdue ? ' overdue' : '') + (c.allDone ? ' done' : '') + '" data-loan-edit="' + esc(l.id) + '">' +
     '<div class="loan-top"><span class="ico" style="background:' + color + '">' + icon(loanIcon(l)) + '</span>' +
     '<div class="main"><div class="t">' + esc(l.name) + '</div><div class="sub">' + esc(l.loanType || '貸款') + '・每月 ' + money(l.amount) + (l.payDay ? '・' + l.payDay + ' 號扣款' : '') + '</div></div>' +
     '<div class="loan-right">' + (c.allDone ? '<b class="pos">已還清</b>' : '<b>' + money(c.wholeRemainAmt) + '</b><span>整筆還欠</span>') + '</div></div>' +
@@ -2311,6 +2319,9 @@ function loanOtherCard(l, c, color) {
     '<div class="loan-meta"><span>已繳 ' + paid + ' / ' + l.total + ' 期' + (c.wholeRemain ? '・還剩 <b>' + c.wholeRemain + '</b> 期' : '') +
     '<em class="payby-tag">' + esc(l.payBy) + '在繳・我的名字</em></span>' +
     (c.wholeRemain ? '<span>' + ymLabel(c.wholeEnd) + ' 還清</span>' : '') + '</div>' +
+    (c.wholeRemain ? '<div class="loan-actions"><span class="due' + (c.overdue ? ' late' : '') + '">' +
+      (l.nextDue ? (c.overdue ? dayLabel(l.nextDue) + ' 已到期，繳了記得按' : '下次 ' + dayLabel(l.nextDue)) : '') + '</span>' +
+      '<button class="btn small primary" data-loan-pay="' + esc(l.id) + '" type="button">已繳這期</button></div>' : '') +
     '</div>';
 }
 
@@ -2466,6 +2477,7 @@ function openLoanSheet(rec) {
     $('#lnStart').value = loanSheet.startMonth || ''; $('#lnMyTotal').value = loanSheet.myTotal && loanSheet.myTotal !== loanSheet.total ? loanSheet.myTotal : '';
     $('#lnMyPaid').value = loanSheet.myPaid != null ? loanSheet.myPaid : '';
     $('#lnPayer').value = loanSheet.payBy ? 'other' : 'me'; $('#lnPayBy').value = loanSheet.payBy || '';
+    $('#lnOtherPaid').value = loanSheet.payBy && loanSheet.total ? (loanCalc(loanSheet).wholePaid ?? '') : '';
     syncPayerFields();
     updateLoanPreview();
   }
@@ -2484,7 +2496,13 @@ function readLoanForm() {
     r.name = $('#lnName').value.trim(); r.loanType = $('#lnType').value; r.amount = numVal('#lnAmount');
     r.payDay = Math.min(31, numVal('#lnPayDay')); r.total = numVal('#lnTotal'); r.startMonth = $('#lnStart').value || '';
     r.payBy = $('#lnPayer').value === 'other' ? ($('#lnPayBy').value.trim() || '家人') : '';
-    if (r.payBy) { r.myTotal = 0; r.myPaid = 0; r.nextDue = ''; }
+    if (r.payBy) {
+      r.myTotal = 0;
+      r.nextDue = $('#lnNextDue').value || (r.payDay ? defaultNextDue(r.payDay) : '');
+      const typed = $('#lnOtherPaid').value.trim();
+      // 空白就用月份推算的期數當起點
+      r.myPaid = typed !== '' ? Math.min(numVal('#lnOtherPaid'), r.total || 600) : (loanCalc(Object.assign({}, r, { payBy: '' })).estPaid || 0);
+    }
     else {
       r.myTotal = numVal('#lnMyTotal') || r.total; r.myPaid = Math.min(numVal('#lnMyPaid'), r.myTotal || 600);
       r.nextDue = $('#lnNextDue').value || (r.payDay ? defaultNextDue(r.payDay) : '');
@@ -2506,10 +2524,10 @@ function updateLoanPreview() {
       (c.wholeRemain != null ? '。整筆貸款還欠 <b>' + money(c.wholeRemainAmt) + '</b>（剩 ' + c.wholeRemain + ' 期），' + ymLabel(c.wholeEnd) + ' 還清' : '') + '。'
     : '填入月付金和期數，這裡會算出還要付多少。';
 }
-['#lnAmount', '#lnPayDay', '#lnNextDue', '#lnTotal', '#lnStart', '#lnMyTotal', '#lnMyPaid', '#lnPayBy'].forEach(s => $(s).addEventListener('input', updateLoanPreview));
+['#lnAmount', '#lnPayDay', '#lnNextDue', '#lnTotal', '#lnStart', '#lnMyTotal', '#lnMyPaid', '#lnPayBy', '#lnOtherPaid'].forEach(s => $(s).addEventListener('input', updateLoanPreview));
 function syncPayerFields() {
   const other = $('#lnPayer').value === 'other';
-  $('#lnPayByWrap').hidden = !other; $('#lnMyFields').hidden = other; $('#lnNextDueWrap').hidden = other;
+  $('#lnPayByWrap').hidden = !other; $('#lnOtherPaidWrap').hidden = !other; $('#lnMyFields').hidden = other;
 }
 $('#lnPayer').addEventListener('change', () => { syncPayerFields(); updateLoanPreview(); });
 $('#lnPayDay').addEventListener('change', () => { if (!$('#lnNextDue').value && numVal('#lnPayDay')) { $('#lnNextDue').value = defaultNextDue(numVal('#lnPayDay')); updateLoanPreview(); } });
@@ -2572,6 +2590,15 @@ $('#view-loans').addEventListener('click', async e => {
     const l = DB.loans.find(x => x.id === pay.dataset.loanPay);
     if (!l) return;
     const c = loanCalc(l);
+    if (l.payBy) {
+      if (!c.wholeRemain) return;
+      l.myPaid = (c.wholePaid || 0) + 1;
+      const left = l.total - l.myPaid;
+      l.nextDue = left > 0 ? addMonthsKeepDay(l.nextDue || defaultNextDue(l.payDay || 1), 1, l.payDay) : '';
+      saveLoan(l); renderLoans();
+      toast(left > 0 ? '✅ 已繳第 ' + l.myPaid + ' 期，整筆還剩 ' + left + ' 期' : '🎉 「' + l.name + '」整筆還清了！', 3000);
+      return;
+    }
     if (!c.myRemain) return;
     l.myPaid = (l.myPaid || 0) + 1;
     l.nextDue = c.myRemain - 1 > 0 ? addMonthsKeepDay(l.nextDue || defaultNextDue(l.payDay), 1, l.payDay) : '';

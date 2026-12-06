@@ -1,7 +1,7 @@
 # 交班手冊：語音記事 PWA
 
 這份手冊寫給接手的 AI 開發工具（例如 Antigravity）或工程師，讀完就能安全地修改與發布。
-最後更新：2026-12-07，目前版本 **1.22**（下一次改前端請升到 **1.23**、`?v=33`、`voice-notes-v33`）。
+最後更新：2026-12-07，目前版本 **1.23**（下一次改前端請升到 **1.24**、`?v=34`、`voice-notes-v34`）。
 
 ---
 
@@ -51,7 +51,7 @@ Google Apps Script 網頁應用程式（backend/Code.js）
 ## 4. ⚠️ 必守規則（違反會出事）
 
 1. **每次改前端都要升版本**，四個地方一起改：
-   - `docs/app.js` 開頭的 `APP_VERSION`（每次 +0.01，例如 1.22 → 1.23）
+   - `docs/app.js` 開頭的 `APP_VERSION`（每次 +0.01，例如 1.23 → 1.24）
    - `docs/index.html` 裡所有 `?v=N`（style.css、parser.js、app.js、manifest.webmanifest）
    - `docs/sw.js` 的 `CACHE = 'voice-notes-vN'` 和 `SHELL` 裡的 `?v=N`（N 與 index.html 相同，每次 +1，下次為 `27`）
    - `README.md` 的「版本紀錄」加一行
@@ -116,7 +116,7 @@ clasp deploy -i <既有的部署ID> --description "說明"
 - **AI 呼叫注意**：前後端皆使用 `gemini-2.5-flash`／`gemini-2.5-flash-lite` 與純 JSON 模式（`responseMimeType: 'application/json'`，**不要加複雜 `responseSchema`**，曾觸發 HTTP 400 `Request contains an invalid argument.`）；送出 `thinkingConfig` 遇任何 400 會自動降級重試至無 `thinkingConfig`，並自動切換備用模型。
 - **同步**（`sync` action）：手機送出 outbox（新增／修改／刪除），後端以 `updatedAt` 決定誰新（後寫者勝），回傳 `since` 之後的變更。`since = -1` 代表全量（「從試算表還原」）。
 - 試算表分頁：`記帳`、`訂閱`、`貸款借出`、`_刪除紀錄`（隱藏）。表頭會自動補欄位，分頁第一次同步時自動建立。
-- **貸款／借出**（collection `loans`，1.17）：**不會進記帳、不算進本月支出**（使用者明確要求，只追蹤進度）。入口**藏在右上角漢堡選單**（使用者不想被旁人隨意看到），記帳頁不放卡片。欄位：`id, kind('loan'|'lend'), name, loanType(車貸/機車貸/信貸/房貸/其他), amount(每月), payDay, total(整筆期數), startMonth(YYYY-MM), myTotal(我負責期數), myPaid(我已付期數), nextDue, repaid, history[{date,amount}], date, note, updatedAt`。分兩層：整筆貸款（total + startMonth 算出何時還清）與「我負責的部分」（myTotal/myPaid，使用者和家人分攤車貸、機車貸）。使用者自己按「已繳這期」才 +1，不自動扣。借出用「收到還款」記每次還多少。1.18：我的部分付完但整筆未清時仍留在清單、標「我的已付完」並顯示整筆還欠（剩餘期數 × 月付）；整筆也清了才進「已結清」。1.19：欄位 `payBy`（試算表「誰在繳」，在「備註」與「更新時間」之間；`getTab_` 會替舊分頁插入這一欄）。1.20：借出依 `name`（trim 後）合併成「人」卡（`lendGroups`/`personCard`），資料仍是一筆一列；依人「收到還款」會從最早一筆開始分攤，每筆 history 加上同一個 `rid`，顯示時依 `rid` 合併成一次還款。1.22：「收到還款」用 `#repaySheet`（`openRepaySheet`），可選日期與指定某一筆（指定那筆先抵，多的再從最早抵）；編輯單筆借出可用 `#ldRpAdd` 補登（按儲存才寫入）。`payBy` 有值＝別人用我的名字借、別人在繳：`myTotal` 視為 0、沒有已繳按鈕，整筆進度依 `startMonth` 與今天自動推算。
+- **貸款／借出**（collection `loans`，1.17）：**不會進記帳、不算進本月支出**（使用者明確要求，只追蹤進度）。入口**藏在右上角漢堡選單**（使用者不想被旁人隨意看到），記帳頁不放卡片。欄位：`id, kind('loan'|'lend'), name, loanType(車貸/機車貸/信貸/房貸/其他), amount(每月), payDay, total(整筆期數), startMonth(YYYY-MM), myTotal(我負責期數), myPaid(我已付期數), nextDue, repaid, history[{date,amount}], date, note, updatedAt`。分兩層：整筆貸款（total + startMonth 算出何時還清）與「我負責的部分」（myTotal/myPaid，使用者和家人分攤車貸、機車貸）。使用者自己按「已繳這期」才 +1，不自動扣。借出用「收到還款」記每次還多少。1.18：我的部分付完但整筆未清時仍留在清單、標「我的已付完」並顯示整筆還欠（剩餘期數 × 月付）；整筆也清了才進「已結清」。1.19：欄位 `payBy`（試算表「誰在繳」，在「備註」與「更新時間」之間；`getTab_` 會替舊分頁插入這一欄）。1.20：借出依 `name`（trim 後）合併成「人」卡（`lendGroups`/`personCard`），資料仍是一筆一列；依人「收到還款」會從最早一筆開始分攤，每筆 history 加上同一個 `rid`，顯示時依 `rid` 合併成一次還款。1.22：「收到還款」用 `#repaySheet`（`openRepaySheet`），可選日期與指定某一筆（指定那筆先抵，多的再從最早抵）；編輯單筆借出可用 `#ldRpAdd` 補登（按儲存才寫入）。`payBy` 有值＝別人用我的名字借、別人在繳：`myTotal` 視為 0、沒有已繳按鈕，整筆進度依 `startMonth` 與今天自動推算。1.23 起：`payBy` 貸款也能按「已繳這期」，此時 `myPaid` 代表「整筆已繳期數」、`nextDue` 為下次扣款日；`loanCalc` 在 `myPaid>0 或 nextDue 有值` 時以紀錄為準（`tracked`），否則仍依月份推算（相容 1.19 舊資料）。
 - **重複待辦**（1.17）：Google Tasks 備註加 `[repeat:day|week|month|year]`；`completeTodo_` 完成時自動新增下一次（月底日會自動夾到該月最後一天）。`parser.js` 認得「每天／每週X／每個月N號／每年」，沒金額時當待辦。
 - **待辦**存在 Google Tasks，備註裡用 `[time:HH:mm]`、`[cal:<日曆事件ID>]` 標記提醒時間與對應的日曆事件。
 - **分類**可在設定頁增刪，存在 Apps Script 屬性 `CATEGORIES`，手機也有一份快取。
