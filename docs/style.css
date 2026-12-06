@@ -16,6 +16,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; }
 body {
   font-family: "Inter", system-ui, -apple-system, "Noto Sans TC", "Microsoft JhengHei", sans-serif;
