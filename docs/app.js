@@ -319,20 +319,58 @@ async function saveDrafts() {
   refreshAll();
 }
 
+/* ---------- 本機快取：先顯示上次的資料，背景再向後端拿最新的 ---------- */
+const CACHE_MAX = 24;
+let dataCache = LS.get('cache', {});
+
+function cacheSet(key, value) {
+  delete dataCache[key];
+  dataCache[key] = value;
+  const keys = Object.keys(dataCache);
+  keys.slice(0, Math.max(0, keys.length - CACHE_MAX)).forEach(k => delete dataCache[k]);
+  try { LS.set('cache', dataCache); } catch (e) { dataCache = {}; }
+}
+
+/**
+ * 有快取就立刻用快取呼叫 onData，接著向後端拿最新資料，內容有變才再呼叫一次。
+ * 有快取時，背景更新失敗不會報錯（畫面維持舊資料）。
+ */
+async function cachedApi(key, action, payload, onData) {
+  if (isDemo()) { onData(await api(action, payload)); return; }
+  const cached = dataCache[key];
+  if (cached !== undefined) onData(cached);
+  let fresh;
+  try { fresh = await api(action, payload); } catch (e) { if (cached !== undefined) return; throw e; }
+  if (JSON.stringify(fresh) !== JSON.stringify(cached)) { cacheSet(key, fresh); onData(fresh); }
+}
+
+const loadErr = e => esc(e instanceof NetworkError ? '離線中，無法讀取資料' : e.message);
+
 /* ---------- 首頁 ---------- */
 async function loadHome() {
+  const t = today(), month = ym(new Date());
   try {
-    const list = await api('expenses', { month: ym(new Date()) });
-    const t = today();
-    const out = list.filter(e => e.kind === '支出');
-    $('#todaySpent').textContent = money(out.filter(e => e.date === t).reduce((s, e) => s + e.amount, 0));
-    $('#monthSpent').textContent = money(out.reduce((s, e) => s + e.amount, 0));
-    $('#monthIncome').textContent = money(list.filter(e => e.kind === '收入').reduce((s, e) => s + e.amount, 0));
-    const evs = await api('events', { start: t, end: addDays(t, 1) });
-    renderEventList($('#todayEvents'), evs, '今天沒有行程');
+    await Promise.all([
+      cachedApi('exp:' + month, 'expenses', { month: month }, list => {
+        const out = list.filter(e => e.kind === '支出');
+        $('#todaySpent').textContent = money(out.filter(e => e.date === t).reduce((s, e) => s + e.amount, 0));
+        $('#monthSpent').textContent = money(out.reduce((s, e) => s + e.amount, 0));
+        $('#monthIncome').textContent = money(list.filter(e => e.kind === '收入').reduce((s, e) => s + e.amount, 0));
+      }),
+      cachedApi('ev:' + t, 'events', { start: t, end: addDays(t, 1) }, evs => {
+        renderEventList($('#todayEvents'), evs.slice(), '今天沒有行程');
+      })
+    ]);
   } catch (e) {
-    $('#todayEvents').innerHTML = '<li class="empty">' + esc(e instanceof NetworkError ? '離線中，無法讀取資料' : e.message) + '</li>';
+    $('#todayEvents').innerHTML = '<li class="empty">' + loadErr(e) + '</li>';
   }
+}
+
+/* 背景先把行事曆這個月的資料讀好，切過去時就不用等 */
+function prefetchCalendar() {
+  if (isDemo()) return;
+  const g = calGrid(calMonth);
+  api('events', { start: g.start, end: g.end }).then(evs => cacheSet('cal:' + g.start, evs)).catch(() => {});
 }
 
 function renderEventList(ul, evs, emptyText) {
@@ -360,13 +398,17 @@ let ledgerData = [];
 let editingId = null;
 
 async function loadLedger() {
+  const month = ym(ledgerMonth);
   $('#ledgerMonth').textContent = ledgerMonth.getFullYear() + ' 年 ' + (ledgerMonth.getMonth() + 1) + ' 月';
-  $('#ledgerList').innerHTML = '<p class="empty">讀取中…</p>';
+  if (dataCache['exp:' + month] === undefined) $('#ledgerList').innerHTML = '<p class="empty">讀取中…</p>';
   try {
-    ledgerData = await api('expenses', { month: ym(ledgerMonth) });
-    renderLedger();
+    await cachedApi('exp:' + month, 'expenses', { month: month }, list => {
+      if (ym(ledgerMonth) !== month) return; // 已經切到別的月份
+      ledgerData = list;
+      if (!editingId) renderLedger(); // 正在編輯時不要蓋掉輸入中的內容
+    });
   } catch (e) {
-    $('#ledgerList').innerHTML = '<p class="empty">' + esc(e instanceof NetworkError ? '離線中，無法讀取資料' : e.message) + '</p>';
+    if (ym(ledgerMonth) === month) $('#ledgerList').innerHTML = '<p class="empty">' + loadErr(e) + '</p>';
   }
 }
 
@@ -462,22 +504,29 @@ let calMonth = new Date(); calMonth.setDate(1);
 let calSelected = today();
 let calEvents = {};
 
+function calGrid(monthDate) {
+  const first = new Date(monthDate); first.setDate(1 - first.getDay());
+  const start = ymd(first);
+  return { start: start, end: addDays(start, 42) };
+}
+
 async function loadCalendar() {
   $('#calMonth').textContent = calMonth.getFullYear() + ' 年 ' + (calMonth.getMonth() + 1) + ' 月';
-  const first = new Date(calMonth); first.setDate(1 - first.getDay());
-  const gridStart = ymd(first), gridEnd = addDays(gridStart, 42);
-  renderCalGrid(gridStart);
+  const g = calGrid(calMonth);
+  if (dataCache['cal:' + g.start] === undefined) { calEvents = {}; renderCalGrid(g.start); }
   try {
-    const evs = await api('events', { start: gridStart, end: gridEnd });
-    calEvents = {};
-    evs.forEach(ev => {
-      let d = ev.start.slice(0, 10);
-      const endDay = ev.allDay ? addDays(ev.end.slice(0, 10), -1) : ev.end.slice(0, 10);
-      do { (calEvents[d] = calEvents[d] || []).push(ev); d = addDays(d, 1); } while (d <= endDay && d < gridEnd);
+    await cachedApi('cal:' + g.start, 'events', { start: g.start, end: g.end }, evs => {
+      if (calGrid(calMonth).start !== g.start) return; // 已經切到別的月份
+      calEvents = {};
+      evs.forEach(ev => {
+        let d = ev.start.slice(0, 10);
+        const endDay = ev.allDay ? addDays(ev.end.slice(0, 10), -1) : ev.end.slice(0, 10);
+        do { (calEvents[d] = calEvents[d] || []).push(ev); d = addDays(d, 1); } while (d <= endDay && d < g.end);
+      });
+      renderCalGrid(g.start);
     });
-    renderCalGrid(gridStart);
   } catch (e) {
-    $('#calDayList').innerHTML = '<li class="empty">' + esc(e instanceof NetworkError ? '離線中，無法讀取資料' : e.message) + '</li>';
+    if (calGrid(calMonth).start === g.start) $('#calDayList').innerHTML = '<li class="empty">' + loadErr(e) + '</li>';
   }
 }
 
@@ -538,6 +587,7 @@ $('#saveSettings').addEventListener('click', async () => {
     return;
   }
   if (url && !token) { $('#connStatus').textContent = '⚠️ 請填寫通關碼'; return; }
+  if (url !== settings().url) { dataCache = {}; LS.set('cache', {}); } // 換了後端就清掉舊資料
   LS.set('settings', { url: url, token: token });
   updateBadge();
   if (!url) { $('#connStatus').textContent = '已切換為試用模式'; refreshAll(); return; }
@@ -598,5 +648,5 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 })();
 
 updateBadge();
-loadHome();
+loadHome().then(prefetchCalendar);
 flushPending();
