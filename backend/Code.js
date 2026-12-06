@@ -2,8 +2,9 @@
  * AI 語音記事 - 後端（Google Apps Script）
  *
  * 功能：
- *  - 接收前端傳來的文字，交給 Gemini 解析成「記帳」或「行程」
- *  - 記帳寫入 Google 試算表；行程寫入你的 Google 主日曆
+ *  - 接收文字或錄音，交給 Gemini 解析成記帳、行程、待辦、訂閱
+ *  - 記帳、訂閱：資料以手機為主，同步備份到 Google 試算表
+ *  - 行程寫入 Google 主日曆；待辦寫入 Google Tasks（有時間的會加日曆提醒）
  *
  * 機密資料（Gemini 金鑰、通關碼、試算表 ID）都存在「指令碼屬性」，不在程式碼裡。
  */
@@ -14,7 +15,6 @@ const PROPS = PropertiesService.getScriptProperties();
 const EXPENSE_CATS = ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'];
 const INCOME_CATS = ['薪水', '獎金', '其他收入'];
 const PAYMENTS = ['現金', '信用卡', '行動支付'];
-const HEADERS = ['ID', '日期', '類型', '金額', '分類', '付款方式', '說明', '原始內容', '建立時間'];
 const APP_MARK = '🎤 語音記事建立';
 const DEFAULT_MODEL = 'gemini-flash-latest';
 
@@ -27,7 +27,10 @@ function setup() {
     PROPS.setProperty('APP_TOKEN', token);
   }
   const sheet = getSheet_();
+  getTab_('subs');
+  getTab_(TOMB_TAB);
   const cal = CalendarApp.getDefaultCalendar();
+  Tasks.Tasklists.list({ maxResults: 1 }); // 觸發 Google Tasks 授權
   UrlFetchApp.getRequest('https://generativelanguage.googleapis.com'); // 觸發外部連線授權
 
   Logger.log('✅ 設定完成');
@@ -69,12 +72,15 @@ function route_(action, b) {
     case 'setKey': return setKey_(b.key, b.model);
     case 'categories': return getCategories_();
     case 'setCategories': return setCategories_(b.categories);
-    case 'parse': return parseText_(b.text);
+    case 'parse': return parse_(b.text, b.audio, b.mimeType);
     case 'save': return withLock_(() => saveItems_(b.items || []));
+    case 'sync': return withLock_(() => sync_(b));
     case 'expenses': return listExpenses_(b.month);
-    case 'updateExpense': return withLock_(() => updateExpense_(b.item));
-    case 'deleteExpense': return withLock_(() => deleteExpense_(b.id));
     case 'events': return listEvents_(b.start, b.end);
+    case 'todos': return listTodos_();
+    case 'completeTodo': return completeTodo_(b.id, b.done !== false);
+    case 'deleteTodo': return deleteTodo_(b.id);
+    case 'subReminder': return subReminder_(b.sub || {});
     case 'deleteEvent': return deleteEvent_(b.id);
     default: throw new Error('未知的動作：' + action);
   }
@@ -98,39 +104,45 @@ function setKey_(key, model) {
 
 /* ========== Gemini 解析 ========== */
 
-function parseText_(text) {
+/** 文字或錄音（base64）都走這裡：Gemini 一次完成「聽寫 + 解析」 */
+function parse_(text, audio, mimeType) {
   text = String(text || '').trim();
-  if (!text) throw new Error('沒有收到內容');
+  if (!text && !audio) throw new Error('沒有收到內容');
   const key = PROPS.getProperty('GEMINI_API_KEY');
   if (!key) throw new Error('尚未設定 Gemini 金鑰，請到設定頁填入');
   const model = PROPS.getProperty('GEMINI_MODEL') || DEFAULT_MODEL;
+  const cats = getCategories_();
 
   const now = new Date();
   const weekday = ['日', '一', '二', '三', '四', '五', '六'][Number(Utilities.formatDate(now, TZ, 'u')) % 7];
   const prompt = [
-    '你是記帳與行事曆助理。把使用者的口述內容拆解成一或多筆資料，只輸出 JSON。',
+    '你是記帳、行事曆與待辦助理。把使用者的' + (audio ? '錄音' : '輸入') + '內容拆解成一或多筆資料，只輸出 JSON。',
     '現在時間：' + Utilities.formatDate(now, TZ, 'yyyy-MM-dd HH:mm') + '（星期' + weekday + '，台灣時區）。',
     '',
-    '輸出格式：{"items":[...], "message":"若無法解析時給使用者的簡短說明，否則空字串"}',
-    '記帳項目：{"type":"expense","kind":"支出或收入","amount":數字,"category":"分類","payment":"付款方式","date":"YYYY-MM-DD","note":"簡短說明"}',
-    '行程項目：{"type":"event","title":"標題","date":"YYYY-MM-DD","allDay":true或false,"start":"HH:mm","end":"HH:mm","location":"地點或空字串","reminderMinutes":數字或null,"note":"補充或空字串"}',
+    '輸出格式：{"transcript":"' + (audio ? '錄音的逐字稿（繁體中文）' : '空字串') + '","items":[...],"message":"無法解析時給使用者的簡短說明，否則空字串"}',
+    '記帳：{"type":"expense","kind":"支出或收入","amount":數字,"category":"分類","payment":"付款方式","date":"YYYY-MM-DD","note":"簡短說明"}',
+    '行程：{"type":"event","title":"標題","date":"YYYY-MM-DD","allDay":true或false,"start":"HH:mm","end":"HH:mm","location":"地點或空字串","reminderMinutes":數字或null,"note":"補充或空字串"}',
+    '待辦：{"type":"todo","title":"要做的事","due":"YYYY-MM-DD 或空字串","dueTime":"HH:mm 或空字串","note":"補充或空字串"}',
+    '訂閱：{"type":"subscription","name":"名稱","amount":數字,"cycle":"月或年","day":扣款日1到31,"month":年繳的月份1到12或null,"category":"支出分類","payment":"付款方式"}',
     '',
     '規則：',
-    '- 支出分類只能是：' + getCategories_().expense.join('、') + '；收入分類只能是：' + getCategories_().income.join('、') + '。選最貼近的一個，真的都不適合才選「其他」',
-    '- 付款方式只能是：' + PAYMENTS.join('、') + '；沒提到就填「現金」。提到刷卡填信用卡，提到 Line Pay、街口、Apple Pay、悠遊卡等填行動支付',
+    '- 支出分類只能是：' + cats.expense.join('、') + '；收入分類只能是：' + cats.income.join('、') + '。選最貼近的一個，真的都不適合才選「其他」',
+    '- 付款方式只能是：' + PAYMENTS.join('、') + '。記帳沒提到填「現金」，訂閱沒提到填「信用卡」。提到刷卡填信用卡，提到 Line Pay、街口、Apple Pay、悠遊卡等填行動支付',
     '- 金額轉成阿拉伯數字，例如「一百五」= 150、「兩千三」= 2300、「1.2萬」= 12000',
     '- 相對日期要換算成實際日期：「昨天」「後天」「週五」「下週三」（下週三指下一週的星期三）',
-    '- 記帳沒提到日期就用今天',
-    '- 行程沒有提到時間就 allDay=true，start 和 end 填空字串；有開始時間沒結束時間就預設一小時',
     '- 「下午兩點」= 14:00，「晚上七點半」= 19:30',
-    '- 「提醒我…」「要記得…」這類待辦當作行程；有說提前多久提醒才填 reminderMinutes',
-    '- 已經發生的消費或收入只產生記帳，絕對不要同時產生行程',
-    '- 只有未來要做的事、約會、會議、提醒才產生行程',
-    '- 一句話可以同時包含多筆記帳和行程，請全部拆出來',
+    '- 已經發生的消費或收入 → 記帳，沒提到日期就用今天；絕對不要同時產生行程或待辦',
+    '- 會議、約會、看診、聚餐、活動等「在某個時間去某處或和人碰面」→ 行程；沒有時間就 allDay=true，start、end 填空字串；有開始沒結束就預設一小時；有說提前多久提醒才填 reminderMinutes',
+    '- 「提醒我…」「要記得…」「待辦」「要去做…」這類自己要完成的事 → 待辦；有期限填 due，有說幾點填 dueTime',
+    '- 「訂閱」「月費」「年費」「每月扣款」「自動續訂」→ 訂閱；沒說扣款日就用今天的日期數字；年繳沒說月份就用這個月',
+    '- 一句話可以同時包含多筆，請全部拆出來',
     '- 完全無法理解時 items 為空陣列，並在 message 說明',
     '',
-    '使用者說：' + text
+    audio ? '使用者的錄音在附件。' : '使用者說：' + text
   ].join('\n');
+
+  const userParts = [{ text: prompt }];
+  if (audio) userParts.push({ inline_data: { mime_type: mimeType || 'audio/wav', data: audio } });
 
   const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
   const call = noThinking => {
@@ -140,7 +152,7 @@ function parseText_(text) {
       method: 'post',
       contentType: 'application/json',
       headers: { 'x-goog-api-key': key },
-      payload: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: gen }),
+      payload: JSON.stringify({ contents: [{ role: 'user', parts: userParts }], generationConfig: gen }),
       muteHttpExceptions: true
     });
   };
@@ -167,9 +179,9 @@ function parseText_(text) {
   let parsed;
   try { parsed = JSON.parse(raw); } catch (e) { throw new Error('Gemini 回傳格式無法解讀，請再說一次'); }
 
-  const cats = getCategories_();
   const items = (Array.isArray(parsed) ? parsed : (parsed.items || [])).map(it => normalizeItem_(it, cats)).filter(Boolean);
-  return { text: text, items: items, aiMs: aiMs, model: model, message: items.length ? '' : (parsed.message || '聽不太懂，可以換個說法嗎？') };
+  const heard = text || String(parsed.transcript || '').trim();
+  return { text: heard, items: items, aiMs: aiMs, model: model, message: items.length ? '' : (parsed.message || (audio && !heard ? '沒有聽到內容，再說一次看看' : '聽不太懂，可以換個說法嗎？')) };
 }
 
 function shortErr_(res) {
@@ -240,6 +252,24 @@ function normalizeItem_(it, cats) {
       note: String(it.note || '')
     };
   }
+  if (it.type === 'todo') {
+    const due = /^\d{4}-\d{2}-\d{2}$/.test(it.due || '') ? it.due : '';
+    const t = /^\d{1,2}:\d{2}$/.test(it.dueTime || '') ? ('0' + it.dueTime).slice(-5) : '';
+    return { type: 'todo', title: String(it.title || '未命名待辦').slice(0, 200), due: due || (t ? today : ''), dueTime: t, note: String(it.note || '') };
+  }
+  if (it.type === 'subscription') {
+    const list = (cats || getCategories_()).expense;
+    let category = String(it.category || '').trim();
+    if (list.indexOf(category) < 0) category = list.indexOf('其他') >= 0 ? '其他' : list[list.length - 1];
+    const day = Math.min(31, Math.max(1, Math.round(Number(it.day)) || Number(Utilities.formatDate(new Date(), TZ, 'd'))));
+    const cycle = it.cycle === '年' ? '年' : '月';
+    const month = cycle === '年' ? Math.min(12, Math.max(1, Math.round(Number(it.month)) || Number(Utilities.formatDate(new Date(), TZ, 'M')))) : null;
+    return {
+      type: 'subscription', name: String(it.name || '未命名訂閱').slice(0, 60),
+      amount: Math.abs(Number(it.amount)) || 0, cycle: cycle, day: day, month: month,
+      category: category, payment: PAYMENTS.indexOf(it.payment) >= 0 ? it.payment : '信用卡'
+    };
+  }
   return null;
 }
 
@@ -249,28 +279,23 @@ function addMinutes_(hhmm, mins) {
   return ('0' + Math.floor(t / 60)).slice(-2) + ':' + ('0' + (t % 60)).slice(-2);
 }
 
-/* ========== 儲存 ========== */
+/* ========== 儲存（行程、待辦直接寫入 Google；記帳、訂閱走同步） ========== */
 
 function saveItems_(items) {
   const results = [];
   items.forEach(raw => {
     const it = normalizeItem_(raw);
     if (!it) return;
-    if (it.type === 'expense') {
+    if (it.type === 'event') results.push(Object.assign({ id: createEvent_(it) }, it));
+    else if (it.type === 'todo') results.push(addTodo_(it));
+    else if (it.type === 'expense') { // 舊版 App 相容用
       if (!it.amount) throw new Error('金額不能是 0');
-      results.push(Object.assign({ id: appendExpense_(it, raw.source) }, it));
-    } else {
-      results.push(Object.assign({ id: createEvent_(it) }, it));
+      const rec = Object.assign({ id: 'E' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), source: raw.source || '', updatedAt: Date.now() }, it);
+      applyPush_('expenses', [rec], [], Date.now());
+      results.push(rec);
     }
   });
   return results;
-}
-
-function appendExpense_(it, source) {
-  const sheet = getSheet_();
-  const id = 'E' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
-  sheet.appendRow([id, it.date, it.kind, it.amount, it.category, it.payment, it.note, source || '', Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss')]);
-  return id;
 }
 
 function createEvent_(it) {
@@ -295,60 +320,263 @@ function tpe_(date, hhmm) {
   return new Date(date + 'T' + (hhmm || '00:00') + ':00+08:00');
 }
 
-/* ========== 記帳查詢 / 修改 ========== */
+/* ========== 試算表：記帳、訂閱、刪除紀錄 ========== */
 
-function getSheet_() {
-  let id = PROPS.getProperty('SHEET_ID');
+const COLLECTIONS = {
+  expenses: {
+    tab: '記帳',
+    headers: ['ID', '日期', '類型', '金額', '分類', '付款方式', '說明', '原始內容', '建立時間', '更新時間', '同步時間'],
+    textCols: [2],
+    toRow: r => [r.id, r.date, r.kind, r.amount, r.category, r.payment, r.note || '', r.source || '', r.createdAt || fmtNow_(), r.updatedAt || 0],
+    fromRow: v => ({
+      id: String(v[0]), date: v[1] instanceof Date ? Utilities.formatDate(v[1], TZ, 'yyyy-MM-dd') : String(v[1]),
+      kind: v[2] === '收入' ? '收入' : '支出', amount: Number(v[3]) || 0, category: String(v[4] || ''), payment: String(v[5] || ''),
+      note: String(v[6] || ''), source: String(v[7] || ''),
+      createdAt: v[8] instanceof Date ? Utilities.formatDate(v[8], TZ, 'yyyy-MM-dd HH:mm:ss') : String(v[8] || ''),
+      updatedAt: Number(v[9]) || 0
+    }),
+    clean: r => {
+      const it = normalizeItem_(Object.assign({}, r, { type: 'expense' }));
+      if (!r.id || !it || !it.amount) return null;
+      delete it.type;
+      return Object.assign(it, { id: String(r.id), source: String(r.source || ''), createdAt: String(r.createdAt || ''), updatedAt: Number(r.updatedAt) || Date.now() });
+    }
+  },
+  subs: {
+    tab: '訂閱',
+    headers: ['ID', '名稱', '金額', '週期', '扣款日', '月份', '分類', '付款方式', '開始日', '啟用', '提醒天數', '日曆ID', '更新時間', '同步時間'],
+    textCols: [9],
+    toRow: r => [r.id, r.name, r.amount, r.cycle, r.day, r.month || '', r.category, r.payment, r.startDate, r.active ? '是' : '否', r.remindDays || 0, r.calendarId || '', r.updatedAt || 0],
+    fromRow: v => ({
+      id: String(v[0]), name: String(v[1] || ''), amount: Number(v[2]) || 0, cycle: v[3] === '年' ? '年' : '月',
+      day: Number(v[4]) || 1, month: Number(v[5]) || null, category: String(v[6] || ''), payment: String(v[7] || ''),
+      startDate: v[8] instanceof Date ? Utilities.formatDate(v[8], TZ, 'yyyy-MM-dd') : String(v[8] || ''),
+      active: v[9] !== '否', remindDays: Number(v[10]) || 0, calendarId: String(v[11] || ''), updatedAt: Number(v[12]) || 0
+    }),
+    clean: r => {
+      const it = normalizeItem_(Object.assign({}, r, { type: 'subscription' }));
+      if (!r.id || !it || !it.amount) return null;
+      delete it.type;
+      return Object.assign(it, {
+        id: String(r.id), startDate: /^\d{4}-\d{2}-\d{2}$/.test(r.startDate || '') ? r.startDate : Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'),
+        active: r.active !== false, remindDays: Math.max(0, Math.min(27, Number(r.remindDays) || 0)),
+        calendarId: String(r.calendarId || ''), updatedAt: Number(r.updatedAt) || Date.now()
+      });
+    }
+  }
+};
+const TOMB_TAB = '_刪除紀錄';
+
+function fmtNow_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss'); }
+
+function getSpreadsheet_() {
+  const id = PROPS.getProperty('SHEET_ID');
   let ss = null;
   if (id) { try { ss = SpreadsheetApp.openById(id); } catch (e) { ss = null; } }
   if (!ss) {
     ss = SpreadsheetApp.create('AI語音記事-記帳');
     PROPS.setProperty('SHEET_ID', ss.getId());
-    const sh = ss.getSheets()[0];
-    sh.setName('記帳');
-    sh.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]).setFontWeight('bold');
-    sh.setFrozenRows(1);
-    sh.getRange('B:B').setNumberFormat('@'); // 日期存成文字，避免時區問題
+    ss.getSheets()[0].setName('記帳');
   }
-  return ss.getSheetByName('記帳') || ss.getSheets()[0];
+  return ss;
 }
 
-function readRows_() {
-  const sh = getSheet_();
+/** 取得分頁；不存在就建立，欄位不足就補上（舊版試算表自動升級） */
+function getTab_(name) {
+  const ss = getSpreadsheet_();
+  const isTomb = name === TOMB_TAB;
+  const c = isTomb ? { tab: TOMB_TAB, headers: ['ID', '類別', '同步時間'], textCols: [] } : COLLECTIONS[name];
+  let sh = ss.getSheetByName(c.tab);
+  if (!sh) {
+    sh = ss.insertSheet(c.tab);
+    if (isTomb) sh.hideSheet();
+  }
+  const width = c.headers.length;
+  const cur = sh.getRange(1, 1, 1, width).getValues()[0];
+  if (cur.join('|') !== c.headers.join('|')) {
+    sh.getRange(1, 1, 1, width).setValues([c.headers]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+    c.textCols.forEach(col => sh.getRange(1, col, sh.getMaxRows(), 1).setNumberFormat('@')); // 日期存成文字，避免時區問題
+  }
+  return sh;
+}
+
+function getSheet_() { return getTab_('expenses'); }
+
+function readTab_(name) {
+  const c = COLLECTIONS[name], sh = getTab_(name);
   const n = sh.getLastRow() - 1;
   if (n <= 0) return [];
-  return sh.getRange(2, 1, n, HEADERS.length).getValues().map((r, i) => ({
-    row: i + 2,
-    id: String(r[0]),
-    date: r[1] instanceof Date ? Utilities.formatDate(r[1], TZ, 'yyyy-MM-dd') : String(r[1]),
-    kind: r[2], amount: Number(r[3]) || 0, category: r[4], payment: r[5], note: String(r[6] || '')
-  }));
+  const w = c.headers.length;
+  return sh.getRange(2, 1, n, w).getValues().map((v, i) => {
+    const r = c.fromRow(v);
+    r._row = i + 2;
+    r._synced = Number(v[w - 1]) || 0;
+    return r;
+  });
 }
 
+/** 寫入用戶端送來的新增／修改／刪除（較新的修改才會覆蓋） */
+function applyPush_(name, upserts, deletes, now) {
+  const c = COLLECTIONS[name], sh = getTab_(name), w = c.headers.length;
+  const rows = readTab_(name);
+  const byId = {};
+  rows.forEach(r => { byId[r.id] = r; });
+  const appends = [];
+  upserts.forEach(raw => {
+    const rec = c.clean(raw);
+    if (!rec) return;
+    const old = byId[rec.id];
+    if (old && old.updatedAt > rec.updatedAt) return; // 雲端的版本比較新
+    const values = c.toRow(rec).concat([now]);
+    if (old) sh.getRange(old._row, 1, 1, w).setValues([values]);
+    else { appends.push(values); byId[rec.id] = rec; }
+  });
+  const delRows = [];
+  const tombs = [];
+  (deletes || []).forEach(id => {
+    id = String(id);
+    if (byId[id] && byId[id]._row) delRows.push(byId[id]._row);
+    tombs.push([id, name, now]);
+  });
+  delRows.sort((a, b) => b - a).forEach(r => sh.deleteRow(r));
+  if (appends.length) sh.getRange(sh.getLastRow() + 1, 1, appends.length, w).setValues(appends);
+  if (tombs.length) { const t = getTab_(TOMB_TAB); t.getRange(t.getLastRow() + 1, 1, tombs.length, 3).setValues(tombs); }
+}
+
+/**
+ * 同步：先寫入手機送來的變更，再回傳「since 之後」雲端的所有變更。
+ * since = -1 代表全部（第一次使用或還原時）。
+ */
+function sync_(b) {
+  const since = Number(b.since);
+  const now = Date.now();
+  const push = b.push || {};
+  Object.keys(COLLECTIONS).forEach(name => {
+    const p = push[name] || {};
+    if ((p.upserts || []).length || (p.deletes || []).length) applyPush_(name, p.upserts || [], p.deletes || [], now);
+  });
+  const out = { serverTime: now, changes: {}, deleted: {} };
+  Object.keys(COLLECTIONS).forEach(name => {
+    out.changes[name] = readTab_(name).filter(r => r._synced > since || (since < 0)).map(r => { delete r._row; delete r._synced; return r; });
+    out.deleted[name] = [];
+  });
+  const t = getTab_(TOMB_TAB), n = t.getLastRow() - 1;
+  if (n > 0) t.getRange(2, 1, n, 3).getValues().forEach(v => {
+    if (Number(v[2]) > since && out.deleted[v[1]]) out.deleted[v[1]].push(String(v[0]));
+  });
+  return out;
+}
+
+/* 舊版 App 相容：依月份讀記帳 */
 function listExpenses_(month) {
   if (!/^\d{4}-\d{2}$/.test(month || '')) month = Utilities.formatDate(new Date(), TZ, 'yyyy-MM');
-  return readRows_()
-    .filter(r => r.date.slice(0, 7) === month)
-    .map(r => { delete r.row; return r; })
+  return readTab_('expenses').filter(r => r.date.slice(0, 7) === month)
+    .map(r => { delete r._row; delete r._synced; return r; })
     .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
 }
 
-function findRow_(id) {
-  const r = readRows_().filter(x => x.id === id)[0];
-  if (!r) throw new Error('找不到這筆記帳');
-  return r.row;
+/* ========== 訂閱扣款提醒（Google 日曆重複行程） ========== */
+
+/** 依訂閱設定建立／更新／移除日曆提醒，回傳新的日曆 ID（沒有提醒時是空字串） */
+function subReminder_(sub) {
+  const cal = CalendarApp.getDefaultCalendar();
+  if (sub.calendarId) {
+    try { const old = cal.getEventSeriesById(sub.calendarId); if (old) old.deleteEventSeries(); } catch (e) { /* 已被手動刪除 */ }
+  }
+  const days = Math.max(0, Math.min(27, Number(sub.remindDays) || 0));
+  if (sub.active === false || !days) return { calendarId: '' };
+
+  const first = nextBilling_(sub);
+  const rule = sub.cycle === '年' ? CalendarApp.newRecurrence().addYearlyRule() : CalendarApp.newRecurrence().addMonthlyRule();
+  const title = '💳 ' + sub.name + ' 扣款 $' + Number(sub.amount || 0).toLocaleString();
+  const series = cal.createAllDayEventSeries(title, tpe_(first, '00:00'), rule, { description: '訂閱提醒：' + (sub.payment || '') + '\n\n' + APP_MARK });
+  series.removeAllReminders();
+  series.addPopupReminder(days * 1440 - 540); // 扣款日前 N 天的早上 9 點
+  return { calendarId: series.getId() };
 }
 
-function updateExpense_(item) {
-  const row = findRow_(item.id);
-  const it = normalizeItem_(Object.assign({}, item, { type: 'expense' }));
-  if (!it.amount) throw new Error('金額不能是 0');
-  getSheet_().getRange(row, 2, 1, 6).setValues([[it.date, it.kind, it.amount, it.category, it.payment, it.note]]);
-  return Object.assign({ id: item.id }, it);
+/** 今天（含）之後的第一個扣款日（扣款日超過當月天數時，用當月最後一天） */
+function nextBilling_(sub) {
+  const today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+  let y = Number(today.slice(0, 4)), m = Number(today.slice(5, 7));
+  if (sub.cycle === '年') m = Number(sub.month) || m;
+  for (let i = 0; i < 30; i++) {
+    const dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const d = y + '-' + ('0' + m).slice(-2) + '-' + ('0' + Math.min(Number(sub.day) || 1, dim)).slice(-2);
+    if (d >= today) return d;
+    if (sub.cycle === '年') y++;
+    else if (++m > 12) { m = 1; y++; }
+  }
+  return today;
 }
 
-function deleteExpense_(id) {
-  getSheet_().deleteRow(findRow_(id));
+/* ========== 待辦（Google Tasks） ========== */
+
+const TODO_MARK = '🎤 語音記事';
+
+function buildTodoNotes_(note, calId, time) {
+  return [note || '', TODO_MARK + (time ? ' [time:' + time + ']' : '') + (calId ? ' [cal:' + calId + ']' : '')].filter(Boolean).join('\n\n');
+}
+
+function readTodo_(t) {
+  const notes = t.notes || '';
+  const time = (notes.match(/\[time:(\d{2}:\d{2})\]/) || [])[1] || '';
+  const calId = (notes.match(/\[cal:([^\]]+)\]/) || [])[1] || '';
+  return {
+    id: t.id, title: t.title || '', due: t.due ? String(t.due).slice(0, 10) : '', dueTime: time,
+    note: notes.split('\n').filter(l => l.indexOf(TODO_MARK) < 0).join('\n').trim(),
+    done: t.status === 'completed', completedAt: t.completed || '', calId: calId, fromApp: notes.indexOf(TODO_MARK) >= 0
+  };
+}
+
+function listTodos_() {
+  const out = [];
+  let page;
+  do {
+    const r = Tasks.Tasks.list('@default', { showCompleted: false, maxResults: 100, pageToken: page });
+    (r.items || []).forEach(t => { if (t.title) out.push(readTodo_(t)); });
+    page = r.nextPageToken;
+  } while (page);
+  const done = Tasks.Tasks.list('@default', { showCompleted: true, showHidden: true, maxResults: 50, completedMin: new Date(Date.now() - 3 * 864e5).toISOString() });
+  (done.items || []).forEach(t => { if (t.title && t.status === 'completed') out.push(readTodo_(t)); });
+  return out;
+}
+
+function addTodo_(it) {
+  let calId = '';
+  if (it.due && it.dueTime) {
+    const start = tpe_(it.due, it.dueTime);
+    const ev = CalendarApp.getDefaultCalendar().createEvent('⏰ ' + it.title, start, new Date(start.getTime() + 15 * 60000),
+      { description: '待辦提醒\n\n' + APP_MARK });
+    ev.removeAllReminders();
+    ev.addPopupReminder(0); // 時間到就跳通知
+    calId = ev.getId();
+  }
+  const task = { title: it.title, notes: buildTodoNotes_(it.note, calId, it.dueTime) };
+  if (it.due) task.due = it.due + 'T00:00:00.000Z';
+  return readTodo_(Tasks.Tasks.insert(task, '@default'));
+}
+
+function removeTodoReminder_(calId, onlyFuture) {
+  if (!calId) return;
+  try {
+    const ev = CalendarApp.getDefaultCalendar().getEventById(calId);
+    if (ev && (!onlyFuture || ev.getStartTime() > new Date())) ev.deleteEvent();
+  } catch (e) { /* 已被手動刪除 */ }
+}
+
+function completeTodo_(id, done) {
+  const t = readTodo_(Tasks.Tasks.get('@default', id));
+  const patch = done ? { status: 'completed' } : { status: 'needsAction', completed: null };
+  if (done) removeTodoReminder_(t.calId, true); // 做完了，取消還沒到的提醒
+  return readTodo_(Tasks.Tasks.patch(patch, '@default', id));
+}
+
+function deleteTodo_(id) {
+  const t = readTodo_(Tasks.Tasks.get('@default', id));
+  removeTodoReminder_(t.calId, false);
+  Tasks.Tasks.remove('@default', id);
   return { id: id };
 }
 
@@ -361,12 +589,15 @@ function listEvents_(start, end) {
     const allDay = ev.isAllDayEvent();
     const st = allDay ? ev.getAllDayStartDate() : ev.getStartTime();
     const en = allDay ? ev.getAllDayEndDate() : ev.getEndTime();
+    const desc = ev.getDescription() || '';
+    const fromApp = desc.indexOf(APP_MARK) >= 0;
     return {
       id: ev.getId(), title: ev.getTitle(), allDay: allDay,
       start: Utilities.formatDate(st, TZ, "yyyy-MM-dd'T'HH:mm"),
       end: Utilities.formatDate(en, TZ, "yyyy-MM-dd'T'HH:mm"),
       location: ev.getLocation() || '',
-      fromApp: (ev.getDescription() || '').indexOf(APP_MARK) >= 0
+      fromApp: fromApp,
+      kind: fromApp && desc.indexOf('待辦提醒') === 0 ? 'todo' : fromApp && desc.indexOf('訂閱提醒') === 0 ? 'sub' : 'event'
     };
   });
 }

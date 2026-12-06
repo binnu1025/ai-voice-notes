@@ -8,7 +8,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=9">
+  <link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -16,13 +16,18 @@
       <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></symbol>
       <symbol id="i-wallet" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="2.5"/><path d="M3 10h18M16 15h2"/><path d="M6 6V5a1 1 0 0 1 1-1h10"/></symbol>
       <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></symbol>
+      <symbol id="i-note" viewBox="0 0 24 24"><rect x="4.5" y="3.5" width="15" height="17" rx="2.5"/><path d="M8.5 8.5h7M8.5 12.5h7M8.5 16.5h4"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
       <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
       <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></symbol>
+      <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></symbol>
       <symbol id="i-send" viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></symbol>
       <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
       <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
       <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
       <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z"/><circle cx="12" cy="10" r="2.3"/></symbol>
+      <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M17 3l3 3-3 3"/><path d="M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3"/><path d="M20 13v2a3 3 0 0 1-3 3H4"/></symbol>
+      <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 9.6 4.5 4.5 0 0 0 7 18.5z"/></symbol>
     </defs>
   </svg>
 
@@ -38,9 +43,10 @@
     <!-- 首頁 -->
     <section id="view-home" class="view active">
       <div id="demoNotice" class="notice" hidden>
-        <div><b>尚未連線 Google</b><span>目前是試用模式，資料只存在這支手機，不會同步到日曆和試算表。</span></div>
+        <div><b>尚未連線 Google</b><span>目前是試用模式：記帳只存在這支手機，行程和待辦也不會同步到 Google，語音輸入需要連線後才能使用。</span></div>
         <button class="btn small" data-goto="settings">前往設定</button>
       </div>
+
       <div class="hero">
         <div class="hero-label">本月支出</div>
         <div class="hero-amount" id="monthSpent">$0</div>
@@ -51,21 +57,25 @@
       </div>
 
       <div class="panel voice">
-        <button id="micBtn" class="mic" aria-label="開始說話"><svg><use href="#i-mic"/></svg></button>
+        <button id="micBtn" class="mic" aria-label="開始錄音">
+          <span id="micLevel" class="mic-level"></span>
+          <svg id="micIcon"><use href="#i-mic"/></svg>
+        </button>
         <div class="voice-text">
           <div class="voice-title">語音輸入</div>
-          <p id="micHint" class="hint">點麥克風開始說話</p>
+          <p id="micHint" class="hint">點麥克風開始說話，說完會自動結束</p>
         </div>
       </div>
 
       <div class="input-row">
-        <textarea id="textInput" rows="2" placeholder="或直接輸入，例如：午餐 150、週三下午兩點開會"></textarea>
+        <textarea id="textInput" rows="2" placeholder="或直接輸入，例如：午餐 150、週三下午兩點開會、提醒我繳電費"></textarea>
         <button id="sendBtn" class="icon-btn primary" aria-label="送出"><svg><use href="#i-send"/></svg></button>
       </div>
 
       <div id="drafts"></div>
 
-      <div class="section-head"><h2>今日行程</h2><span id="todayDate" class="muted"></span></div>
+      <div class="section-head"><h2>今天</h2><span id="todayDate" class="muted"></span></div>
+      <ul id="homeTodos" class="list"></ul>
       <ul id="todayEvents" class="list"></ul>
     </section>
 
@@ -91,25 +101,66 @@
         <div><span>筆數</span><b id="mCount">0</b></div>
       </div>
 
+      <button id="subsCard" class="link-card" data-goto="subs">
+        <span class="link-ico"><svg><use href="#i-repeat"/></svg></span>
+        <span class="main"><span class="t">固定支出／訂閱</span><span class="sub" id="subsSummary">尚未設定</span></span>
+        <svg class="chev"><use href="#i-right"/></svg>
+      </button>
+
       <div class="section-head"><h2>明細</h2>
         <button id="addManual" class="text-btn"><svg><use href="#i-plus"/></svg>新增</button>
       </div>
       <div id="ledgerList"></div>
     </section>
 
-    <!-- 行事曆 -->
-    <section id="view-cal" class="view">
-      <div class="month-nav">
-        <button class="icon-btn" data-cal-nav="-1" aria-label="上個月"><svg><use href="#i-left"/></svg></button>
-        <b id="calMonth"></b>
-        <button class="icon-btn" data-cal-nav="1" aria-label="下個月"><svg><use href="#i-right"/></svg></button>
+    <!-- 訂閱 -->
+    <section id="view-subs" class="view">
+      <button class="text-btn back" data-goto="ledger"><svg><use href="#i-left"/></svg>記帳</button>
+      <div class="stats two">
+        <div><span>每月固定支出</span><b id="subsMonthly">$0</b></div>
+        <div><span>一年總計</span><b id="subsYearly">$0</b></div>
       </div>
-      <div class="panel">
-        <div class="cal-head"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
-        <div id="calGrid" class="cal-grid"></div>
+      <p class="hint">到扣款日會自動記一筆帳；幾天沒開 App 也不會漏，下次打開時自動補記。</p>
+      <div class="section-head"><h2>訂閱項目</h2>
+        <button id="addSub" class="text-btn"><svg><use href="#i-plus"/></svg>新增</button>
       </div>
-      <div class="section-head"><h2 id="calDayTitle"></h2></div>
-      <ul id="calDayList" class="list"></ul>
+      <div id="subEditor"></div>
+      <div id="subsList"></div>
+    </section>
+
+    <!-- 記事：行事曆 + 待辦 -->
+    <section id="view-notes" class="view">
+      <div class="segmented" role="tablist">
+        <button data-seg="cal" class="active">行事曆</button>
+        <button data-seg="todo">待辦<span id="todoCount" class="count" hidden></span></button>
+      </div>
+
+      <div id="seg-cal">
+        <div class="month-nav">
+          <button class="icon-btn" data-cal-nav="-1" aria-label="上個月"><svg><use href="#i-left"/></svg></button>
+          <b id="calMonth"></b>
+          <button class="icon-btn" data-cal-nav="1" aria-label="下個月"><svg><use href="#i-right"/></svg></button>
+        </div>
+        <div class="panel">
+          <div class="cal-head"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
+          <div id="calGrid" class="cal-grid"></div>
+        </div>
+        <div class="section-head"><h2 id="calDayTitle"></h2></div>
+        <ul id="calDayList" class="list"></ul>
+      </div>
+
+      <div id="seg-todo" hidden>
+        <div class="panel todo-add">
+          <input id="todoTitle" placeholder="新增待辦，例如：回覆客戶報價">
+          <div class="todo-add-row">
+            <input id="todoDue" type="date" aria-label="期限日期">
+            <input id="todoTime" type="time" aria-label="提醒時間">
+            <button id="todoAddBtn" class="btn primary">新增</button>
+          </div>
+          <p class="hint">有填時間的待辦，會在 Google 日曆加提醒，到時間手機會跳通知。</p>
+        </div>
+        <div id="todoList"></div>
+      </div>
     </section>
 
     <!-- 設定 -->
@@ -124,6 +175,26 @@
         </label>
         <button id="saveSettings" class="btn primary block">儲存並測試連線</button>
         <p id="connStatus" class="hint"></p>
+      </div>
+
+      <div class="panel">
+        <h2>資料備份</h2>
+        <p class="hint">記帳和訂閱存在這支手機上，有網路時會自動備份到 Google 試算表。換手機或清除瀏覽器資料後，可以從試算表還原。</p>
+        <p id="syncStatus" class="key-status">—</p>
+        <div class="btn-row">
+          <button id="syncNowBtn" class="btn">立即備份</button>
+          <button id="restoreBtn" class="btn">從試算表還原</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>錄音提示</h2>
+        <p class="hint">按下麥克風和錄音結束時的提示方式。</p>
+        <div class="choice" id="feedbackChoice">
+          <button data-fb="vibrate">震動</button>
+          <button data-fb="soft">柔和提示音</button>
+          <button data-fb="none">無</button>
+        </div>
       </div>
 
       <div class="panel">
@@ -162,8 +233,7 @@
 
       <div class="panel">
         <h2>其他</h2>
-        <button id="clearPending" class="btn block">清除未同步的暫存</button>
-        <p class="hint">沒有填後端網址時是「試用模式」，資料只存在這支手機上。</p>
+        <button id="clearPending" class="btn block">清除未送出的行程／待辦暫存</button>
       </div>
     </section>
   </main>
@@ -171,12 +241,12 @@
   <nav class="tabbar">
     <button data-view="home" class="active"><svg><use href="#i-home"/></svg><span>首頁</span></button>
     <button data-view="ledger"><svg><use href="#i-wallet"/></svg><span>記帳</span></button>
-    <button data-view="cal"><svg><use href="#i-cal"/></svg><span>行事曆</span></button>
+    <button data-view="notes"><svg><use href="#i-note"/></svg><span>記事</span></button>
     <button data-view="settings"><svg><use href="#i-gear"/></svg><span>設定</span></button>
   </nav>
 
   <div id="toast" class="toast" hidden></div>
 
-  <script src="app.js?v=9"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>

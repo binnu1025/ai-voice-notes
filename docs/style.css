@@ -231,3 +231,70 @@ label input, label select { margin-top: 6px; font-weight: 400; }
   background: var(--dark); color: #fff; padding: 11px 18px; border-radius: 14px;
   font-size: 14px; max-width: 90vw; z-index: 10; box-shadow: 0 10px 24px rgba(46, 38, 33, .25);
 }
+
+/* ===== 錄音 ===== */
+.mic { position: relative; }
+.mic svg { position: relative; z-index: 1; }
+.mic-level {
+  position: absolute; inset: 0; border-radius: 50%; background: rgba(181, 101, 61, .28);
+  transform: scale(1); transition: transform .08s linear; pointer-events: none;
+}
+.mic.recording { background: var(--dark); box-shadow: 0 6px 16px rgba(46, 38, 33, .3); animation: none; }
+.mic.recording .mic-level { background: rgba(181, 101, 61, .45); }
+.mic.busy { opacity: .6; }
+
+/* ===== 連結卡片（訂閱） ===== */
+.link-card {
+  width: 100%; display: flex; align-items: center; gap: 12px; text-align: left; font: inherit; cursor: pointer;
+  background: var(--card); border: none; border-radius: 16px; box-shadow: var(--shadow); padding: 14px; margin: 14px 0 0;
+}
+.link-card .main { display: flex; flex-direction: column; }
+.link-ico { flex: none; width: 40px; height: 40px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; }
+.link-ico svg { width: 20px; height: 20px; }
+.chev { width: 18px; height: 18px; color: var(--muted); }
+.back { margin: 4px 0 6px; }
+.stats.two { grid-template-columns: 1fr 1fr; }
+.stats.two b { font-size: 20px; }
+.btn-row { display: flex; gap: 10px; margin-top: 10px; }
+.btn-row .btn { flex: 1; }
+
+/* ===== 分段切換 ===== */
+.segmented { display: grid; grid-template-columns: 1fr 1fr; background: #e9e2d8; border-radius: 14px; padding: 4px; margin: 4px 0 12px; }
+.segmented button {
+  font: inherit; font-weight: 600; border: none; background: none; color: var(--muted);
+  padding: 9px 0; border-radius: 10px; cursor: pointer; display: flex; justify-content: center; align-items: center; gap: 6px;
+}
+.segmented button.active { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(46, 38, 33, .12); }
+.count { background: var(--neg); color: #fff; font-size: 11px; border-radius: 99px; padding: 1px 7px; }
+
+.choice { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.choice button { font: inherit; font-size: 14px; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 12px; padding: 10px 0; cursor: pointer; }
+.choice button.active { background: var(--dark); border-color: var(--dark); color: #fff; font-weight: 600; }
+
+/* ===== 待辦 ===== */
+.todo-add { padding: 14px; }
+.todo-add-row { display: grid; grid-template-columns: 1fr 104px auto; gap: 8px; margin-top: 8px; }
+.todo-add .hint { margin: 8px 0 0; font-size: 12px; }
+.group-head { font-size: 12px; font-weight: 700; color: var(--muted); margin: 18px 4px 4px; letter-spacing: .03em; }
+.group-head.overdue { color: var(--neg); }
+.todo { cursor: default; }
+.todo .chk {
+  flex: none; width: 24px; height: 24px; border-radius: 50%; border: 2px solid #cbbfae; background: none;
+  display: grid; place-items: center; cursor: pointer; padding: 0; color: #fff;
+}
+.todo .chk svg { width: 14px; height: 14px; stroke-width: 2.6; opacity: 0; }
+.todo.done .chk { background: var(--pos); border-color: var(--pos); }
+.todo.done .chk svg { opacity: 1; }
+.todo.done .t { color: var(--muted); text-decoration: line-through; }
+.todo.overdue { box-shadow: inset 3px 0 0 var(--neg), var(--shadow); }
+.todo.overdue .sub { color: var(--neg); font-weight: 600; }
+.del-x { flex: none; border: none; background: none; color: #b1a69b; font-size: 20px; line-height: 1; cursor: pointer; padding: 2px 4px; }
+
+/* ===== 訂閱 ===== */
+.sub-item .ico { font-size: 13px; }
+.sub-item.paused { opacity: .55; }
+.switch { position: relative; flex: none; width: 42px; height: 24px; border-radius: 99px; background: #d9cfc3; border: none; cursor: pointer; padding: 0; transition: background .15s; }
+.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; }
+.switch.on { background: var(--pos); }
+.switch.on::after { left: 21px; }
+.type-switch { width: auto; padding: 5px 8px; font-size: 13px; border-radius: 10px; }
