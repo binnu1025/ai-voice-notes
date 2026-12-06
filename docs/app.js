@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.20';
+const APP_VERSION = '1.21';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -50,6 +50,7 @@ const money = n => (n < 0 ? '-$' : '$') + Math.abs(Math.round(n)).toLocaleString
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 const dayLabel = s => { const d = new Date(s + 'T00:00:00'); return (d.getMonth() + 1) + '/' + d.getDate() + '（' + WEEK[d.getDay()] + '）'; };
+const fullDay = s => s ? s.slice(0, 4) + '/' + dayLabel(s) : ''; // 含年份，例如 2026/9/1（二）
 const nowStamp = () => { const d = new Date(); return ymd(d) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); };
 const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const daysInMonth = (y, m) => new Date(y, m, 0).getDate();
@@ -2318,7 +2319,7 @@ function lendCard(l) {
   const n = (l.history || []).length;
   return '<div class="loan-card' + (rem ? '' : ' done') + '" data-loan-edit="' + esc(l.id) + '">' +
     '<div class="loan-top"><span class="ico" style="background:#b98b73">' + icon('hand') + '</span>' +
-    '<div class="main"><div class="t">' + esc(l.name) + '</div><div class="sub">借出 ' + money(l.amount) + (l.date ? '・' + dayLabel(l.date) : '') + '</div></div>' +
+    '<div class="main"><div class="t">' + esc(l.name) + '</div><div class="sub">借出 ' + money(l.amount) + (l.date ? '・' + fullDay(l.date) : '') + '</div></div>' +
     '<div class="loan-right">' + (rem ? '<b>' + money(rem) + '</b><span>還欠我</span>' : '<b class="pos">已還清</b>') + '</div></div>' +
     '<div class="loan-bar"><i style="width:' + pct.toFixed(1) + '%;background:#b98b73"></i></div>' +
     '<div class="loan-meta"><span>已還 ' + money(l.repaid || 0) + (n ? '（' + n + ' 次）' : '') + '</span>' + (l.note ? '<span>' + esc(l.note) + '</span>' : '') + '</div>' +
@@ -2356,16 +2357,16 @@ function personCard(g) {
   const reps = personRepays(g);
   return '<div class="loan-card person' + (g.owed ? '' : ' done') + (open ? ' open' : '') + '">' +
     '<div class="loan-top" data-person-toggle="' + esc(g.name) + '"><span class="ico" style="background:#b98b73">' + icon('hand') + '</span>' +
-    '<div class="main"><div class="t">' + esc(g.name) + '</div><div class="sub">借了 ' + g.items.length + ' 筆・共 ' + money(g.lent) + '</div></div>' +
+    '<div class="main"><div class="t">' + esc(g.name) + '</div><div class="sub">借了 ' + g.items.length + ' 筆・共 ' + money(g.lent) + (g.items[0] && g.items[0].date ? '・' + g.items[0].date.slice(0, 4) + '/' + Number(g.items[0].date.slice(5, 7)) + ' 起' : '') + '</div></div>' +
     '<div class="loan-right">' + (g.owed ? '<b>' + money(g.owed) + '</b><span>還欠我</span>' : '<b class="pos">已還清</b>') + '</div></div>' +
     '<div class="loan-bar"><i style="width:' + pct.toFixed(1) + '%;background:#b98b73"></i></div>' +
     '<div class="loan-meta" data-person-toggle="' + esc(g.name) + '"><span>已還 ' + money(g.repaid) + (reps.length ? '（' + reps.length + ' 次）' : '') + '</span>' +
     '<span class="more">' + (open ? '收起 ▲' : '明細 ▼') + '</span></div>' +
     (open ? '<div class="person-detail"><div class="pd-title">借出明細</div><ul class="lend-hist">' +
-      g.items.map(l => '<li data-loan-edit="' + esc(l.id) + '"><span>' + (l.date ? dayLabel(l.date) : '') + (l.note ? '・' + esc(l.note) : '') + '</span>' +
+      g.items.map(l => '<li data-loan-edit="' + esc(l.id) + '"><span>' + fullDay(l.date) + (l.note ? '・' + esc(l.note) : '') + '</span>' +
         '<b class="' + (lendRemain(l) ? 'neg' : '') + '">' + money(l.amount) + '</b><em>' + (lendRemain(l) ? (l.repaid ? '還欠 ' + money(lendRemain(l)) : '未還') : '已還清') + '</em></li>').join('') + '</ul>' +
       (reps.length ? '<div class="pd-title">還款紀錄</div><ul class="lend-hist">' +
-        reps.map(r => '<li><span>' + (r.date ? dayLabel(r.date) : '') + '</span><b>' + money(r.amount) + '</b></li>').join('') + '</ul>' : '') +
+        reps.map(r => '<li><span>' + fullDay(r.date) + '</span><b>' + money(r.amount) + '</b></li>').join('') + '</ul>' : '') +
       '</div>' : '') +
     '<div class="loan-actions"><button class="btn small" data-lend-more="' + esc(g.name) + '" type="button">再借一筆</button>' +
     (g.owed ? '<button class="btn small primary" data-person-repay="' + esc(g.name) + '" type="button">收到還款</button>' : '') + '</div>' +
@@ -2462,7 +2463,7 @@ function renderLendHistory() {
   const h = (loanSheet.history || []).slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   loanSheet.history = h;
   $('#ldHistory').innerHTML = (h.length ? '<ul class="lend-hist">' + h.map((x, i) =>
-    '<li><span>' + (x.date ? dayLabel(x.date) : '') + '</span><b>' + money(x.amount) + '</b><button class="del-x" type="button" data-hist-del="' + i + '" aria-label="刪除這筆還款">×</button></li>').join('') + '</ul>'
+    '<li><span>' + fullDay(x.date) + '</span><b>' + money(x.amount) + '</b><button class="del-x" type="button" data-hist-del="' + i + '" aria-label="刪除這筆還款">×</button></li>').join('') + '</ul>'
     : '<p class="hint">還沒有還款紀錄。在清單上按「收到還款」就會記在這裡。</p>');
 }
 $('#ldHistory').addEventListener('click', e => {

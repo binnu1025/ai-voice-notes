@@ -1,7 +1,7 @@
 # 交班手冊：語音記事 PWA
 
 這份手冊寫給接手的 AI 開發工具（例如 Antigravity）或工程師，讀完就能安全地修改與發布。
-最後更新：2026-12-07，目前版本 **1.20**（下一次改前端請升到 **1.21**、`?v=31`、`voice-notes-v31`）。
+最後更新：2026-12-07，目前版本 **1.21**（下一次改前端請升到 **1.22**、`?v=32`、`voice-notes-v32`）。
 
 ---
 
@@ -51,7 +51,7 @@ Google Apps Script 網頁應用程式（backend/Code.js）
 ## 4. ⚠️ 必守規則（違反會出事）
 
 1. **每次改前端都要升版本**，四個地方一起改：
-   - `docs/app.js` 開頭的 `APP_VERSION`（每次 +0.01，例如 1.20 → 1.21）
+   - `docs/app.js` 開頭的 `APP_VERSION`（每次 +0.01，例如 1.21 → 1.22）
    - `docs/index.html` 裡所有 `?v=N`（style.css、parser.js、app.js、manifest.webmanifest）
    - `docs/sw.js` 的 `CACHE = 'voice-notes-vN'` 和 `SHELL` 裡的 `?v=N`（N 與 index.html 相同，每次 +1，下次為 `27`）
    - `README.md` 的「版本紀錄」加一行
