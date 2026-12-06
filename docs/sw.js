@@ -1,7 +1,7 @@
-// 離線快取：一律先向伺服器拿最新版（略過瀏覽器快取），沒網路時才用離線快取
+// 離線快取：一律先向伺服器拿最新版（略過瀏覽器快取），沒網路或逾時時用離線快取
 // 每次更新前端時，請同步調整這裡的版本號和 index.html 裡的 ?v=
-const CACHE = 'voice-notes-v17';
-const SHELL = ['./', 'index.html', 'style.css?v=17', 'parser.js?v=17', 'app.js?v=17', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = 'voice-notes-v18';
+const SHELL = ['./', 'index.html', 'style.css?v=18', 'parser.js?v=18', 'app.js?v=18', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE)
@@ -15,11 +15,17 @@ self.addEventListener('activate', e => {
     .then(() => self.clients.claim()));
 });
 
+function fetchWithTimeout(url, ms) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  return fetch(url, { cache: 'no-cache', signal: ctrl.signal }).finally(() => clearTimeout(timer));
+}
+
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return; // API 請求不經過這裡
   e.respondWith(
-    fetch(e.request.url, { cache: 'no-cache' })
+    fetchWithTimeout(e.request.url, 4000)
       .then(res => {
         if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
         return res;

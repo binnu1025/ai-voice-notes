@@ -8,7 +8,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=17">
+  <link rel="stylesheet" href="style.css?v=18">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -50,7 +50,7 @@
       <div id="greet" class="greet">早安</div>
       <h1 id="title">語音記事</h1>
     </div>
-    <span id="badge" class="badge" hidden></span>
+    <button id="badge" class="badge" type="button" hidden></button>
   </header>
 
   <main>
@@ -65,20 +65,24 @@
         <div class="hero-label">本月支出</div>
         <div class="hero-amount" id="monthSpent">$0</div>
         <div class="hero-row">
-          <div><span>今日支出</span><b id="todaySpent">$0</b></div>
+          <button type="button" id="todaySpentBtn" class="hero-stat-btn" aria-label="查看今日記帳明細"><span>今日支出</span><b id="todaySpent">$0</b></button>
           <div><span>本月收入</span><b id="monthIncome">$0</b></div>
         </div>
       </div>
 
       <div class="panel voice">
-        <button id="micBtn" class="mic" aria-label="開始錄音">
-          <span id="micLevel" class="mic-level"></span>
-          <svg id="micIcon"><use href="#i-mic"/></svg>
-        </button>
-        <div class="voice-text">
-          <div class="voice-title">語音輸入</div>
-          <p id="micHint" class="hint">點麥克風開始說話，說完會自動結束</p>
+        <div class="voice-row">
+          <button id="micBtn" class="mic" aria-label="開始錄音">
+            <span id="micLevel" class="mic-level"></span>
+            <svg id="micIcon"><use href="#i-mic"/></svg>
+          </button>
+          <div class="voice-text">
+            <div class="voice-title">語音輸入</div>
+            <p id="micHint" class="hint">點麥克風開始說話，說完會自動結束</p>
+          </div>
+          <button id="micCancelBtn" class="btn small mic-cancel" type="button" hidden>取消</button>
         </div>
+        <div id="micLive" class="mic-live" hidden></div>
       </div>
 
       <div class="input-row">
@@ -89,6 +93,7 @@
       <div id="drafts"></div>
 
       <div class="section-head"><h2>今天</h2><span id="todayDate" class="muted"></span></div>
+      <p id="homeOfflineNote" class="offline-note" hidden>離線中・顯示上次讀取內容</p>
       <ul id="homeTodos" class="list"></ul>
       <ul id="todayEvents" class="list"></ul>
     </section>
@@ -102,6 +107,7 @@
         <button class="icon-btn" data-ledger-nav="-1" aria-label="上一期"><svg><use href="#i-left"/></svg></button>
         <b id="ledgerMonth"></b>
         <button class="icon-btn" data-ledger-nav="1" aria-label="下一期"><svg><use href="#i-right"/></svg></button>
+        <button id="ledgerTodayBtn" class="btn small nav-today" type="button" hidden>回本期</button>
       </div>
 
       <div class="ledger-hero">
@@ -132,6 +138,10 @@
       <div class="segmented three" id="ledgerTabs">
         <button data-ltab="list" class="active">明細</button><button data-ltab="cat">分類</button><button data-ltab="trend">走勢</button>
       </div>
+      <div class="search-row" id="ledgerSearchRow">
+        <input id="ledgerSearch" type="search" placeholder="搜尋說明、分類、付款方式…">
+        <button id="ledgerSearchClear" class="search-clear" type="button" aria-label="清除搜尋" hidden>×</button>
+      </div>
       <div id="ledgerFilter"></div>
       <div id="ledgerBody"></div>
       <button id="addManual" class="fab" aria-label="手動記一筆"><svg><use href="#i-plus"/></svg></button>
@@ -160,16 +170,23 @@
       </div>
 
       <div id="seg-cal">
-        <div class="month-nav">
-          <button class="icon-btn" data-cal-nav="-1" aria-label="上個月"><svg><use href="#i-left"/></svg></button>
-          <b id="calMonth"></b>
-          <button class="icon-btn" data-cal-nav="1" aria-label="下個月"><svg><use href="#i-right"/></svg></button>
+        <div class="month-nav cal-nav">
+          <div class="month-nav-main">
+            <button class="icon-btn" data-cal-nav="-1" aria-label="上個月"><svg><use href="#i-left"/></svg></button>
+            <b id="calMonth"></b>
+            <button class="icon-btn" data-cal-nav="1" aria-label="下個月"><svg><use href="#i-right"/></svg></button>
+          </div>
+          <div class="cal-nav-actions">
+            <button id="calTodayBtn" class="btn small nav-today" type="button">今天</button>
+            <button id="addEventBtn" class="btn small primary" type="button"><svg><use href="#i-plus"/></svg>新增行程</button>
+          </div>
         </div>
         <div class="panel">
           <div class="cal-head"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
           <div id="calGrid" class="cal-grid"></div>
         </div>
         <div class="section-head"><h2 id="calDayTitle"></h2></div>
+        <p id="calOfflineNote" class="offline-note" hidden>離線中・顯示上次讀取內容</p>
         <ul id="calDayList" class="list"></ul>
       </div>
 
@@ -181,26 +198,15 @@
             <input id="todoTime" type="time" aria-label="提醒時間">
             <button id="todoAddBtn" class="btn primary">新增</button>
           </div>
-          <p class="hint">有填時間的待辦，會在 Google 日曆加提醒，到時間手機會跳通知。</p>
+          <p class="hint">有填時間沒填日期時會自動帶入今天，並在 Google 日曆加提醒。</p>
         </div>
+        <p id="todoOfflineNote" class="offline-note" hidden>離線中・顯示上次讀取內容</p>
         <div id="todoList"></div>
       </div>
     </section>
 
     <!-- 設定 -->
     <section id="view-settings" class="view">
-      <div class="panel">
-        <h2>連線設定</h2>
-        <label>後端網址（Apps Script Web App URL）
-          <input id="setUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec">
-        </label>
-        <label>通關碼
-          <input id="setToken" type="password" autocomplete="off">
-        </label>
-        <button id="saveSettings" class="btn primary block">儲存並測試連線</button>
-        <p id="connStatus" class="hint"></p>
-      </div>
-
       <div class="panel">
         <h2>資料備份</h2>
         <p class="hint">記帳和訂閱存在這支手機上，有網路時會自動備份到 Google 試算表。換手機或清除瀏覽器資料後，可以從試算表還原。</p>
@@ -212,35 +218,46 @@
       </div>
 
       <div class="panel">
-        <h2>AI 模式（看不懂時才用）</h2>
-        <p class="hint">平常說的話都由手機直接判斷，不用 AI。只有看不懂、你按「交給 AI 判斷」時才會用到。快速：每天免費約數百次；精準：較準但每天約 20 次。</p>
-        <div class="choice two" id="speedChoice">
-          <button data-speed="fast">快速</button>
-          <button data-speed="accurate">精準</button>
+        <h2>AI 與語音設定</h2>
+        <div class="setting-block">
+          <div class="setting-label">AI 模式（看不懂或重判時才用）</div>
+          <p class="hint">平常說的話都由手機直接判斷，不用 AI。快速：每天免費約數百次；精準：較準但每天約 20 次。</p>
+          <div class="choice two" id="speedChoice">
+            <button data-speed="fast">快速</button>
+            <button data-speed="accurate">精準</button>
+          </div>
+          <p id="aiUsageText" class="ai-usage">今日已用 AI：0 次</p>
+        </div>
+
+        <div class="setting-block">
+          <div class="setting-label">語音結束後</div>
+          <p class="hint">若常需要改錯字，可選「先停在輸入框修改」，改完再按送出。</p>
+          <div class="choice two" id="voiceAutoChoice">
+            <button data-voice-auto="1">自動解析</button>
+            <button data-voice-auto="0">先停在輸入框修改</button>
+          </div>
+        </div>
+
+        <div class="setting-block">
+          <div class="setting-label">錄音提示</div>
+          <p class="hint">按下麥克風和錄音結束時的提示方式。</p>
+          <div class="choice" id="feedbackChoice">
+            <button data-fb="vibrate">震動</button>
+            <button data-fb="soft">柔和提示音</button>
+            <button data-fb="none">無</button>
+          </div>
+          <p class="hint">註：Android 系統內建的語音開始提示音無法由 App 關閉；若在意提示音，可改點輸入框、用 Google 鍵盤上的麥克風輸入。</p>
         </div>
       </div>
 
       <div class="panel">
-        <h2>錄音提示</h2>
-        <p class="hint">按下麥克風和錄音結束時的提示方式。</p>
-        <div class="choice" id="feedbackChoice">
-          <button data-fb="vibrate">震動</button>
-          <button data-fb="soft">柔和提示音</button>
-          <button data-fb="none">無</button>
+        <h2>預設付款方式</h2>
+        <p class="hint">語音沒特別說付款方式、或按 ＋ 手動記帳時會自動帶入，並與每月預算一併備份到雲端。</p>
+        <div class="choice" id="defaultPayChoice">
+          <button data-defpay="現金">現金</button>
+          <button data-defpay="信用卡">信用卡</button>
+          <button data-defpay="行動支付">行動支付</button>
         </div>
-      </div>
-
-      <div class="panel">
-        <h2>Gemini 金鑰</h2>
-        <p id="keyStatus" class="key-status">檢查中…</p>
-        <p class="hint">金鑰只會送到你自己的 Apps Script 保存，不會存在這支手機或 GitHub，所以送出後欄位會清空。</p>
-        <label>API 金鑰
-          <input id="setKey" type="password" autocomplete="off" placeholder="AIza...">
-        </label>
-        <label>模型名稱（通常不用改）
-          <input id="setModel" type="text" placeholder="gemini-flash-latest">
-        </label>
-        <button id="saveKey" class="btn block">送出金鑰</button>
       </div>
 
       <div class="panel">
@@ -264,9 +281,41 @@
         </div>
       </div>
 
+      <details id="connDetails" class="panel collapsible">
+        <summary><span>連線設定</span><span id="connBadge" class="summary-meta">未連線</span></summary>
+        <div class="collapsible-body">
+          <label>後端網址（Apps Script Web App URL）
+            <input id="setUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec">
+          </label>
+          <label>通關碼
+            <input id="setToken" type="password" autocomplete="off">
+          </label>
+          <button id="saveSettings" class="btn primary block">儲存並測試連線</button>
+          <p id="connStatus" class="hint"></p>
+        </div>
+      </details>
+
+      <details id="keyDetails" class="panel collapsible">
+        <summary><span>Gemini 金鑰</span><span id="keyBadge" class="summary-meta">未設定</span></summary>
+        <div class="collapsible-body">
+          <p id="keyStatus" class="key-status">檢查中…</p>
+          <p class="hint">金鑰只會送到你自己的 Apps Script 保存，不會存在 GitHub，所以送出後欄位會清空。</p>
+          <label>API 金鑰
+            <input id="setKey" type="password" autocomplete="off" placeholder="AIza...">
+          </label>
+          <label>模型名稱（通常不用改）
+            <input id="setModel" type="text" placeholder="gemini-2.5-flash">
+          </label>
+          <button id="saveKey" class="btn block">送出金鑰</button>
+        </div>
+      </details>
+
       <div class="panel">
         <h2>其他</h2>
-        <button id="clearPending" class="btn block">清除未送出的行程／待辦暫存</button>
+        <div class="btn-row">
+          <button id="clearPending" class="btn">清除未送出暫存</button>
+          <button id="clearLearned" class="btn">清除分類記憶</button>
+        </div>
       </div>
       <p class="version">語音記事 版本 <span class="app-version"></span></p>
     </section>
@@ -295,6 +344,50 @@
     </div>
   </div>
 
+  <!-- 行程（新增／編輯） -->
+  <div id="eventSheet" class="sheet" hidden>
+    <div class="sheet-card edit-sheet" role="dialog" aria-label="行程">
+      <div class="sheet-head">
+        <button class="text-btn" id="eventSheetCancel" type="button">取消</button>
+        <b id="eventSheetTitle">新增行程</b>
+        <button class="btn small primary" id="eventSheetSave" type="button">儲存</button>
+      </div>
+      <div class="edit-sheet-body">
+        <label>標題<input id="evTitle" maxlength="100" placeholder="例如：跟王經理開會"></label>
+        <div class="grid2">
+          <label>日期<input id="evDate" type="date"></label>
+          <label class="check ev-allday"><input id="evAllDay" type="checkbox">整天</label>
+          <label id="evStartWrap">開始<input id="evStart" type="time"></label>
+          <label id="evEndWrap">結束<input id="evEnd" type="time"></label>
+          <label>地點<input id="evLocation" maxlength="100" placeholder="選填"></label>
+          <label>提前提醒（分鐘）<input id="evReminder" type="number" inputmode="numeric" placeholder="用日曆預設"></label>
+        </div>
+        <label>備註<input id="evNote" maxlength="200" placeholder="選填"></label>
+      </div>
+      <button class="btn block danger" id="eventSheetDelete" type="button" hidden>刪除這個行程</button>
+    </div>
+  </div>
+
+  <!-- 待辦（編輯） -->
+  <div id="todoSheet" class="sheet" hidden>
+    <div class="sheet-card edit-sheet" role="dialog" aria-label="編輯待辦">
+      <div class="sheet-head">
+        <button class="text-btn" id="todoSheetCancel" type="button">取消</button>
+        <b>編輯待辦</b>
+        <button class="btn small primary" id="todoSheetSave" type="button">儲存</button>
+      </div>
+      <div class="edit-sheet-body">
+        <label>要做的事<input id="tdTitle" maxlength="200"></label>
+        <div class="grid2">
+          <label>期限日期（可空白）<input id="tdDue" type="date"></label>
+          <label>提醒時間（可空白）<input id="tdTime" type="time"></label>
+        </div>
+        <label>備註<input id="tdNote" maxlength="200" placeholder="選填"></label>
+        <button class="btn block" id="todoTomorrowBtn" type="button">順延到明天</button>
+      </div>
+      <button class="btn block danger" id="todoSheetDelete" type="button">刪除這筆待辦</button>
+    </div>
+  </div>
 
   <nav class="tabbar">
     <button data-view="home" class="active"><svg><use href="#i-home"/></svg><span>首頁</span></button>
@@ -305,7 +398,7 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script src="parser.js?v=17"></script>
-  <script src="app.js?v=17"></script>
+  <script src="parser.js?v=18"></script>
+  <script src="app.js?v=18"></script>
 </body>
 </html>
