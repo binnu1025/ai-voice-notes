@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.09';
+const APP_VERSION = '1.10';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -18,6 +18,91 @@ const CAT_COLORS = {
 const EARTH = ['#b5653d', '#6f6d4a', '#c9a26b', '#8a5a44', '#5f7a4f', '#9a8f7f', '#a8763e', '#7d8b6a', '#b98b73', '#665446', '#d0a77f', '#87765f'];
 const catColor = c => CAT_COLORS[c] || EARTH[[...String(c)].reduce((h, ch) => (h * 31 + ch.codePointAt(0)) >>> 0, 7) % EARTH.length];
 const icon = id => '<svg><use href="#i-' + id + '"/></svg>';
+
+/* ================= 情境動態小夥伴（不同表情與動畫） ================= */
+function mascotSvg(mood) {
+  const base = (bFace, cFace, extra, cls) =>
+    '<svg class="m-svg m-' + cls + '" viewBox="0 0 120 92" aria-hidden="true">' +
+    '<g class="m-bunny">' +
+    '<path d="M54 30 C49 10 60 8 63 26" fill="#f5bcc6" stroke="#4a2e22" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<path d="M71 26 C74 8 86 10 81 30" fill="#f5bcc6" stroke="#4a2e22" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<path d="M40 84 C39 50 47 30 68 30 C89 30 97 50 96 84 Z" fill="#f5bcc6" stroke="#4a2e22" stroke-width="3.4" stroke-linejoin="round"/>' +
+    '<ellipse cx="52" cy="57" rx="5.5" ry="3.8" fill="#efa0af"/>' +
+    '<ellipse cx="84" cy="57" rx="5.5" ry="3.8" fill="#efa0af"/>' +
+    '<ellipse cx="68" cy="58" rx="9" ry="7.5" fill="#fff"/>' +
+    bFace +
+    '</g>' +
+    '<g class="m-chick">' +
+    '<path d="M12 84 C11 58 20 46 34 46 C48 46 56 58 55 84 Z" fill="#fff" stroke="#4a2e22" stroke-width="3.4" stroke-linejoin="round"/>' +
+    '<ellipse cx="22" cy="67" rx="4.2" ry="3" fill="#f5bcc6"/>' +
+    '<ellipse cx="46" cy="67" rx="4.2" ry="3" fill="#f5bcc6"/>' +
+    cFace +
+    '</g>' +
+    extra + '</svg>';
+
+  if (mood === 'listen') {
+    return base(
+      '<circle cx="59" cy="50" r="2.3" fill="#4a2e22"/><circle cx="77" cy="50" r="2.3" fill="#4a2e22"/>' +
+      '<path d="M64 57 Q68 61 72 57" fill="none" stroke="#4a2e22" stroke-width="2.6" stroke-linecap="round"/>',
+      '<circle cx="28" cy="62" r="2" fill="#4a2e22"/><circle cx="40" cy="62" r="2" fill="#4a2e22"/>' +
+      '<ellipse cx="34" cy="65" rx="3.2" ry="2.2" fill="#f5cf47" stroke="#4a2e22" stroke-width="2"/>',
+      '<g class="m-waves" fill="none" stroke="#b5653d" stroke-width="3" stroke-linecap="round">' +
+      '<path d="M98 38 Q105 46 98 54"/><path d="M105 32 Q115 46 105 60"/>' +
+      '<path d="M12 40 Q6 47 12 54"/></g>',
+      'listen'
+    );
+  }
+  if (mood === 'think') {
+    return base(
+      '<path d="M56 50 L62 51 M74 51 L80 50" stroke="#4a2e22" stroke-width="2.6" stroke-linecap="round"/>' +
+      '<circle cx="68" cy="59" r="2.5" fill="#4a2e22"/>',
+      '<circle cx="28" cy="62" r="2" fill="#4a2e22"/><circle cx="40" cy="62" r="2" fill="#4a2e22"/>' +
+      '<path d="M31 66 Q34 64 37 66" fill="none" stroke="#4a2e22" stroke-width="2.2" stroke-linecap="round"/>',
+      '<text x="96" y="34" class="m-q" font-size="22" font-weight="800" fill="#b5653d">?</text>' +
+      '<text x="107" y="46" class="m-q2" font-size="14" font-weight="800" fill="#c9a26b">?</text>',
+      'think'
+    );
+  }
+  if (mood === 'sweat') {
+    return base(
+      '<circle cx="59" cy="49" r="2.8" fill="#4a2e22"/><circle cx="77" cy="49" r="2.8" fill="#4a2e22"/>' +
+      '<path d="M63 60 Q65.5 56 68 60 Q70.5 64 73 60" fill="none" stroke="#4a2e22" stroke-width="2.4" stroke-linecap="round"/>',
+      '<circle cx="28" cy="61" r="2.4" fill="#4a2e22"/><circle cx="40" cy="61" r="2.4" fill="#4a2e22"/>' +
+      '<ellipse cx="34" cy="67" rx="3.4" ry="3" fill="#f5cf47" stroke="#4a2e22" stroke-width="2"/>',
+      '<path class="m-drop" d="M92 34 C92 34 97 42 97 45 A5 5 0 1 1 87 45 C87 42 92 34 92 34 Z" fill="#7ec8e3" stroke="#4a2e22" stroke-width="2"/>',
+      'sweat'
+    );
+  }
+  if (mood === 'sleep') {
+    return base(
+      '<path d="M55 51 Q59 54 63 51 M73 51 Q77 54 81 51" fill="none" stroke="#4a2e22" stroke-width="2.6" stroke-linecap="round"/>' +
+      '<path d="M65 58 Q68 60 71 58" fill="none" stroke="#4a2e22" stroke-width="2.4" stroke-linecap="round"/>',
+      '<path d="M25 63 Q28 65 31 63 M37 63 Q40 65 43 63" fill="none" stroke="#4a2e22" stroke-width="2.2" stroke-linecap="round"/>' +
+      '<ellipse cx="34" cy="67" rx="2.6" ry="1.8" fill="#f5cf47" stroke="#4a2e22" stroke-width="1.8"/>',
+      '<text x="90" y="34" class="m-z1" font-size="14" font-weight="800" fill="#a8988a">z</text>' +
+      '<text x="101" y="23" class="m-z2" font-size="18" font-weight="800" fill="#8c7d70">Z</text>',
+      'sleep'
+    );
+  }
+  return base(
+    '<path d="M56 51 Q59 47 62 51 M74 51 Q77 47 80 51" fill="none" stroke="#4a2e22" stroke-width="2.6" stroke-linecap="round"/>' +
+    '<path d="M63 57 Q68 63 73 57" fill="#d9727a" stroke="#4a2e22" stroke-width="2.4" stroke-linecap="round"/>',
+    '<path d="M26 62 Q28 59 30 62 M38 62 Q40 59 42 62" fill="none" stroke="#4a2e22" stroke-width="2.2" stroke-linecap="round"/>' +
+    '<ellipse cx="34" cy="66" rx="3" ry="2.2" fill="#f5cf47" stroke="#4a2e22" stroke-width="2"/>',
+    '<path class="m-star1" d="M98 20 L100 26 L106 28 L100 30 L98 36 L96 30 L90 28 L96 26 Z" fill="#f5cf47"/>' +
+    '<path class="m-star2" d="M18 32 L19.5 36 L23.5 37.5 L19.5 39 L18 43 L16.5 39 L12.5 37.5 L16.5 36 Z" fill="#e69a73"/>',
+    'happy'
+  );
+}
+function cheerHero() {
+  const el = $('#heroMascot');
+  if (!el) return;
+  el.classList.remove('cheer');
+  void el.offsetWidth;
+  el.classList.add('cheer');
+  setTimeout(() => el.classList.remove('cheer'), 800);
+}
+const emptyHtml = (tag, text) => '<' + tag + ' class="empty"><div class="empty-mascot">' + mascotSvg('sleep') + '</div><div>' + text + '</div></' + tag + '>';
 
 const $ = s => document.querySelector(s);
 const LS = {
@@ -546,6 +631,11 @@ function setMic(state, hint) {
   $('#micLevel').style.transform = 'scale(1)';
   $('#micCancelBtn').hidden = state !== 'rec';
   if (state !== 'rec') { $('#micLive').hidden = true; $('#micLive').textContent = ''; }
+  const mm = $('#micMascot');
+  if (mm) {
+    mm.hidden = state !== 'rec';
+    if (state === 'rec' && !mm.innerHTML) mm.innerHTML = mascotSvg('listen') + '<span>專心聽你說…</span>';
+  }
   $('#micHint').textContent = hint || { rec: '錄音中…說完會自動結束，也可以再點一下', busy: 'AI 辨識中…', idle: '點麥克風開始說話，說完會自動結束' }[state];
 }
 
@@ -1128,8 +1218,10 @@ function renderDrafts() {
   const suspectBar = suspectMsg ? '<div class="suspect-bar"><span>' + esc(suspectMsg) + '</span>' +
     (isDemo() ? '' : '<button type="button" class="btn small accent" id="suspectAiBtn">交給 AI 重判</button>') + '</div>' : '';
   const unknown = unknownParts.length ? '<div class="card unknown-card">' +
+    '<div class="unknown-head"><div class="unknown-body">' +
     '<div class="card-title"><span class="kind">' + icon('info') + (drafts.length ? '有一段看不懂' : '看不懂這句') + '</span></div>' +
-    '<p class="unknown-text">「' + esc(unknownParts.join('，')) + '」</p>' +
+    '<p class="unknown-text">「' + esc(unknownParts.join('，')) + '」</p></div>' +
+    '<div class="unknown-mascot">' + mascotSvg('think') + '</div></div>' +
     '<p class="hint">可以換個說法再說一次，例如「午餐 150」「明天下午三點開會」「提醒我繳電費」。</p>' +
     '<div class="btn-row">' + (isDemo() ? '' : '<button class="btn accent" id="askAi">' + icon('cloud') + '交給 AI 判斷</button>') +
     '<button class="btn" id="manualFromUnknown">' + icon('plus') + '手動記帳</button>' +
@@ -1259,6 +1351,7 @@ async function saveDrafts() {
     }
   }
   toast('✅ 已儲存 ' + msg.join('，'), 3000);
+  cheerHero();
   drafts = []; heardText = ''; suspectMsg = '';
   renderDrafts();
   renderLocal();
@@ -1290,7 +1383,7 @@ async function loadHomeOnline() {
 
 const eventById = {};
 function renderEventList(ul, evs, emptyText) {
-  if (!evs.length) { ul.innerHTML = '<li class="empty">' + emptyText + '</li>'; return; }
+  if (!evs.length) { ul.innerHTML = emptyHtml('li', emptyText); return; }
   evs = evs.slice().sort((a, b) => (b.allDay - a.allDay) || a.start.localeCompare(b.start));
   ul.innerHTML = evs.map(ev => {
     eventById[ev.id] = ev;
@@ -1447,7 +1540,7 @@ function renderTodosEverywhere() {
   // 記事 → 待辦
   const sec = (title, items, cls, overdue) => items.length ? '<div class="group-head ' + (cls || '') + '">' + title + '（' + items.length + '）</div><ul class="list">' + items.map(x => todoItem(x, overdue)).join('') + '</ul>' : '';
   const html = sec('已過期', g.overdue, 'overdue', true) + sec('今天', g.today) + sec('之後', g.later) + sec('沒有期限', g.none) + sec('最近完成', g.done);
-  $('#todoList').innerHTML = html || '<p class="empty">目前沒有待辦事項</p>';
+  $('#todoList').innerHTML = html || emptyHtml('div', '目前沒有待辦事項');
 }
 
 async function loadTodos() {
@@ -1759,11 +1852,14 @@ function renderLedger() {
   const showBudget = ledgerPeriod === 'month' || ledgerPeriod === 'year';
   $('#budgetRing').hidden = !showBudget;
   const line = $('#budgetLine');
+  const lm = $('#ledgerMascot');
+  let overBudget = false;
   if (showBudget && budget > 0) {
     const b = ledgerPeriod === 'year' ? budget * 12 : budget, used = sumOut / b, left = b - sumOut;
+    overBudget = used > 1;
     const C = 2 * Math.PI * 18;
     $('#budgetBar').setAttribute('stroke-dasharray', (Math.min(used, 1) * C).toFixed(1) + ' ' + C.toFixed(1));
-    $('#budgetRing').classList.toggle('over', used > 1);
+    $('#budgetRing').classList.toggle('over', overBudget);
     $('#budgetPct').textContent = Math.round(used * 100) + '%';
     let txt = '預算 ' + money(b) + '｜' + (left >= 0 ? '剩 <b>' + money(left) + '</b>' : '<b class="over">超支 ' + money(-left) + '</b>');
     if (ledgerPeriod === 'month' && isNow && left > 0) {
@@ -1776,6 +1872,10 @@ function renderLedger() {
     $('#budgetRing').classList.remove('over');
     $('#budgetPct').textContent = '預算';
     line.hidden = true;
+  }
+  if (lm) {
+    const mood = overBudget ? 'sweat' : 'happy';
+    if (lm.dataset.mood !== mood) { lm.dataset.mood = mood; lm.innerHTML = mascotSvg(mood); }
   }
 
   renderSubsSummary();
@@ -1800,8 +1900,8 @@ function renderLedger() {
 function renderLedgerList(data) {
   if (!data.length) {
     $('#ledgerBody').innerHTML = ledgerQuery
-      ? '<p class="empty">找不到符合「' + esc(ledgerQuery) + '」的記帳</p>'
-      : '<p class="empty">這段期間還沒有記帳<br>按右下角 ＋ 或回首頁用說的</p>';
+      ? emptyHtml('div', '找不到符合「' + esc(ledgerQuery) + '」的記帳')
+      : emptyHtml('div', '這段期間還沒有記帳<br>按右下角 ＋ 或回首頁用說的');
     return;
   }
   const days = {};
@@ -2009,7 +2109,7 @@ $('#sheetSave').addEventListener('click', () => {
   if (sheet.id) updateExpense(sheet.id, fields); else addExpense(fields, '手動');
   if (fields.note) learnCategory(fields.note, fields.category);
   const wasEdit = !!sheet.id;
-  closeSheet(); changed(); renderLocal(); toast(wasEdit ? '已更新' : '已記一筆 ' + money(amount));
+  closeSheet(); changed(); renderLocal(); cheerHero(); toast(wasEdit ? '已更新' : '已記一筆 ' + money(amount));
 });
 $('#sheetDelete').addEventListener('click', async () => {
   if (!sheet || !sheet.id) return;
@@ -2065,7 +2165,7 @@ function renderSubs() {
       '<span class="amt-out">' + money(s.amount) + '</span>' +
       '<button class="switch' + (s.active ? ' on' : '') + '" data-sub-toggle="' + esc(s.id) + '" aria-label="' + (s.active ? '暫停' : '恢復') + '"></button>' +
       '</li>';
-  }).join('') + '</ul>' : (subEditing ? '' : '<p class="empty">還沒有訂閱。按「新增」，或在首頁說「新增訂閱 Netflix 每月 15 號 390」</p>');
+  }).join('') + '</ul>' : (subEditing ? '' : emptyHtml('div', '還沒有訂閱。按「新增」，或在首頁說「新增訂閱 Netflix 每月 15 號 390」'));
 }
 
 $('#addSub').addEventListener('click', () => {
@@ -2379,6 +2479,8 @@ $('#badge').addEventListener('click', () => {
   flushPending();
 });
 $('#micBtn').addEventListener('click', toggleMic);
+const heroMascot = $('#heroMascot');
+if (heroMascot) heroMascot.addEventListener('click', cheerHero);
 $('#micCancelBtn').addEventListener('click', cancelMic);
 $('#sendBtn').addEventListener('click', () => submitInput({ text: $('#textInput').value.trim() }));
 $('#textInput').addEventListener('focus', warmBackend);
