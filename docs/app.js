@@ -1,14 +1,15 @@
 /* 語音記事 PWA 前端 */
 'use strict';
 
-const EXPENSE_CATS = ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'];
-const INCOME_CATS = ['薪水', '獎金', '其他收入'];
+const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
 const PAYMENTS = ['現金', '信用卡', '行動支付'];
 const CAT_COLORS = {
   '餐飲': '#b5653d', '交通': '#6f6d4a', '購物': '#c9a26b', '娛樂': '#8a5a44', '居家': '#9a8f7f', '醫療': '#5f7a4f', '其他': '#cbbfae',
   '薪水': '#5f7a4f', '獎金': '#7f9a6a', '其他收入': '#a8b892'
 };
-const catColor = c => CAT_COLORS[c] || '#cbbfae';
+/* 自訂分類用的大地色盤：依分類名稱固定挑一個顏色 */
+const EARTH = ['#b5653d', '#6f6d4a', '#c9a26b', '#8a5a44', '#5f7a4f', '#9a8f7f', '#a8763e', '#7d8b6a', '#b98b73', '#665446', '#d0a77f', '#87765f'];
+const catColor = c => CAT_COLORS[c] || EARTH[[...String(c)].reduce((h, ch) => (h * 31 + ch.codePointAt(0)) >>> 0, 7) % EARTH.length];
 const icon = (id, cls) => '<svg' + (cls ? ' class="' + cls + '"' : '') + '><use href="#i-' + id + '"/></svg>';
 
 const $ = s => document.querySelector(s);
@@ -16,6 +17,13 @@ const LS = {
   get: (k, d) => { try { const v = localStorage.getItem('vn.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set: (k, v) => localStorage.setItem('vn.' + k, JSON.stringify(v))
 };
+
+/* ---------- 記帳分類（存在後端，電腦和手機共用；這裡留一份在手機上以便離線顯示） ---------- */
+let categories = LS.get('cats', DEFAULT_CATS);
+const catsFor = kind => kind === '收入' ? categories.income : categories.expense;
+/** 下拉選單的分類：已刪除的分類若是這筆資料原本的分類，仍然列出來 */
+const catOptions = (kind, current) => { const l = catsFor(kind).slice(); if (current && l.indexOf(current) < 0) l.push(current); return l; };
+const firstCat = kind => catsFor(kind)[0];
 
 /* ---------- 小工具 ---------- */
 const pad = n => String(n).padStart(2, '0');
@@ -213,7 +221,7 @@ function options(list, val) {
 }
 
 function expenseFields(it, k) {
-  const cats = it.kind === '收入' ? INCOME_CATS : EXPENSE_CATS;
+  const cats = catOptions(it.kind, it.category);
   return '<div class="grid2">' +
     '<label>類型<select data-k="' + k + '" data-f="kind">' + options(['支出', '收入'], it.kind) + '</select></label>' +
     '<label>金額<input data-k="' + k + '" data-f="amount" type="number" inputmode="decimal" value="' + esc(it.amount) + '"></label>' +
@@ -266,7 +274,7 @@ $('#drafts').addEventListener('change', e => {
   if (!el.dataset.k) return;
   const it = drafts[Number(el.dataset.k.slice(1))];
   it[el.dataset.f] = readField(el);
-  if (el.dataset.f === 'kind') { it.category = (it.kind === '收入' ? INCOME_CATS : EXPENSE_CATS)[0]; renderDrafts(); }
+  if (el.dataset.f === 'kind') { it.category = firstCat(it.kind); renderDrafts(); }
   if (el.dataset.f === 'allDay') {
     if (!it.allDay && !it.start) { it.start = '09:00'; it.end = '10:00'; }
     renderDrafts();
@@ -283,7 +291,7 @@ $('#drafts').addEventListener('click', e => {
     const i = Number(t.dataset.switch), old = drafts[i];
     drafts[i] = old.type === 'expense'
       ? { type: 'event', title: old.note || heardText || '新行程', date: old.date, allDay: true, start: '', end: '', location: '', reminderMinutes: null, note: '' }
-      : { type: 'expense', kind: '支出', amount: 0, category: '其他', payment: '現金', date: old.date, note: old.title };
+      : { type: 'expense', kind: '支出', amount: 0, category: catsFor('支出').indexOf('其他') >= 0 ? '其他' : firstCat('支出'), payment: '現金', date: old.date, note: old.title };
     renderDrafts();
   }
   if (t.id === 'cancelDrafts') { drafts = []; heardText = ''; renderDrafts(); }
@@ -482,7 +490,7 @@ $('#ledgerList').addEventListener('change', e => {
   if (e.target.dataset.f !== 'kind') return;
   const item = ledgerData.find(x => x.id === editingId);
   $('#ledgerList').querySelectorAll('[data-k="e"]').forEach(el => { item[el.dataset.f] = readField(el); });
-  item.category = (item.kind === '收入' ? INCOME_CATS : EXPENSE_CATS)[0];
+  item.category = firstCat(item.kind);
   renderLedger();
 });
 
@@ -494,7 +502,7 @@ document.querySelectorAll('[data-ledger-nav]').forEach(b => b.addEventListener('
 
 $('#addManual').addEventListener('click', () => {
   heardText = '';
-  drafts = [{ type: 'expense', kind: '支出', amount: 0, category: '餐飲', payment: '現金', date: today(), note: '' }];
+  drafts = [{ type: 'expense', kind: '支出', amount: 0, category: firstCat('支出'), payment: '現金', date: today(), note: '' }];
   showView('home');
   renderDrafts();
 });
@@ -563,7 +571,9 @@ function fillSettings() {
   const s = settings();
   $('#setUrl').value = s.url;
   $('#setToken').value = s.token;
+  renderCatEditor();
   refreshKeyStatus();
+  syncCategories();
 }
 
 function showKeyStatus(hasKey) {
@@ -616,6 +626,63 @@ $('#saveKey').addEventListener('click', async () => {
   } catch (e) { toast(e.message, 4000); }
 });
 
+/* ---------- 分類管理 ---------- */
+function renderCatEditor() {
+  const chips = list => list.map(c => '<span class="chip"><i style="background:' + catColor(c) + '"></i>' + esc(c) +
+    '<button data-del-cat="' + esc(c) + '" aria-label="刪除' + esc(c) + '">×</button></span>').join('');
+  $('#catsExpense').innerHTML = chips(categories.expense);
+  $('#catsIncome').innerHTML = chips(categories.income);
+}
+
+function applyCategories(next) {
+  categories = { expense: next.expense.slice(), income: next.income.slice() };
+  LS.set('cats', categories);
+  renderCatEditor();
+  if (drafts.length) renderDrafts();
+}
+
+async function saveCategories(next) {
+  if (isDemo()) { applyCategories(next); return true; }
+  try { applyCategories(await api('setCategories', { categories: next })); return true; }
+  catch (e) { toast(e instanceof NetworkError ? '沒有網路，分類無法儲存' : e.message, 3500); return false; }
+}
+
+async function syncCategories() {
+  if (isDemo()) return;
+  try {
+    const c = await api('categories');
+    if (JSON.stringify(c) !== JSON.stringify(categories)) applyCategories(c);
+  } catch (e) { /* 離線時沿用手機上的分類 */ }
+}
+
+$('#view-settings').addEventListener('click', async e => {
+  const del = e.target.closest('[data-del-cat]');
+  if (del) {
+    const name = del.dataset.delCat;
+    const kind = categories.expense.indexOf(name) >= 0 ? 'expense' : 'income';
+    if (categories[kind].length <= 1) { toast('每種至少要保留一個分類'); return; }
+    if (!confirm('刪除分類「' + name + '」？已經記好的帳不受影響。')) return;
+    const next = { expense: categories.expense.slice(), income: categories.income.slice() };
+    next[kind] = next[kind].filter(c => c !== name);
+    if (await saveCategories(next)) toast('已刪除「' + name + '」');
+    return;
+  }
+  const add = e.target.closest('[data-add-cat]');
+  if (add) {
+    const kindName = add.dataset.addCat, kind = kindName === '收入' ? 'income' : 'expense';
+    const input = kind === 'income' ? $('#newIncomeCat') : $('#newExpenseCat');
+    const name = input.value.trim();
+    if (!name) { toast('請輸入分類名稱'); return; }
+    if (categories.expense.indexOf(name) >= 0 || categories.income.indexOf(name) >= 0) { toast('「' + name + '」已經存在'); return; }
+    const next = { expense: categories.expense.slice(), income: categories.income.slice() };
+    next[kind].push(name);
+    if (await saveCategories(next)) { input.value = ''; toast('已新增「' + name + '」'); }
+  }
+});
+['#newExpenseCat', '#newIncomeCat'].forEach(sel => $(sel).addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); $(sel).nextElementSibling.click(); }
+}));
+
 $('#clearPending').addEventListener('click', () => {
   if (!LS.get('pending', []).length) { toast('沒有暫存資料'); return; }
   if (!confirm('確定清除尚未同步的資料？清除後無法復原。')) return;
@@ -649,4 +716,5 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 
 updateBadge();
 loadHome().then(prefetchCalendar);
+syncCategories();
 flushPending();

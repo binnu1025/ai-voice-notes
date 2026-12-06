@@ -8,7 +8,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=8">
+  <link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -140,6 +140,27 @@
       </div>
 
       <div class="panel">
+        <h2>記帳分類</h2>
+        <p class="hint">新增或刪除後會自動儲存，電腦和手機共用。刪除分類不會影響已經記好的帳。</p>
+        <div class="cat-group">
+          <div class="cat-label">支出</div>
+          <div id="catsExpense" class="chips"></div>
+          <div class="cat-add">
+            <input id="newExpenseCat" maxlength="10" placeholder="新增支出分類，例如：寵物">
+            <button class="btn" data-add-cat="支出">新增</button>
+          </div>
+        </div>
+        <div class="cat-group">
+          <div class="cat-label">收入</div>
+          <div id="catsIncome" class="chips"></div>
+          <div class="cat-add">
+            <input id="newIncomeCat" maxlength="10" placeholder="新增收入分類，例如：投資">
+            <button class="btn" data-add-cat="收入">新增</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
         <h2>其他</h2>
         <button id="clearPending" class="btn block">清除未同步的暫存</button>
         <p class="hint">沒有填後端網址時是「試用模式」，資料只存在這支手機上。</p>
@@ -156,6 +177,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script src="app.js?v=8"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>

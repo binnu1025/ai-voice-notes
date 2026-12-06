@@ -67,6 +67,8 @@ function route_(action, b) {
     case 'warm': return { warm: true }; // 只用來預先喚醒後端，不做任何事
     case 'ping': return { hasKey: !!PROPS.getProperty('GEMINI_API_KEY'), calendar: CalendarApp.getDefaultCalendar().getName(), sheetUrl: getSheet_().getParent().getUrl() };
     case 'setKey': return setKey_(b.key, b.model);
+    case 'categories': return getCategories_();
+    case 'setCategories': return setCategories_(b.categories);
     case 'parse': return parseText_(b.text);
     case 'save': return withLock_(() => saveItems_(b.items || []));
     case 'expenses': return listExpenses_(b.month);
@@ -114,7 +116,7 @@ function parseText_(text) {
     '行程項目：{"type":"event","title":"標題","date":"YYYY-MM-DD","allDay":true或false,"start":"HH:mm","end":"HH:mm","location":"地點或空字串","reminderMinutes":數字或null,"note":"補充或空字串"}',
     '',
     '規則：',
-    '- 支出分類只能是：' + EXPENSE_CATS.join('、') + '；收入分類只能是：' + INCOME_CATS.join('、'),
+    '- 支出分類只能是：' + getCategories_().expense.join('、') + '；收入分類只能是：' + getCategories_().income.join('、') + '。選最貼近的一個，真的都不適合才選「其他」',
     '- 付款方式只能是：' + PAYMENTS.join('、') + '；沒提到就填「現金」。提到刷卡填信用卡，提到 Line Pay、街口、Apple Pay、悠遊卡等填行動支付',
     '- 金額轉成阿拉伯數字，例如「一百五」= 150、「兩千三」= 2300、「1.2萬」= 12000',
     '- 相對日期要換算成實際日期：「昨天」「後天」「週五」「下週三」（下週三指下一週的星期三）',
@@ -165,7 +167,8 @@ function parseText_(text) {
   let parsed;
   try { parsed = JSON.parse(raw); } catch (e) { throw new Error('Gemini 回傳格式無法解讀，請再說一次'); }
 
-  const items = (Array.isArray(parsed) ? parsed : (parsed.items || [])).map(normalizeItem_).filter(Boolean);
+  const cats = getCategories_();
+  const items = (Array.isArray(parsed) ? parsed : (parsed.items || [])).map(it => normalizeItem_(it, cats)).filter(Boolean);
   return { text: text, items: items, aiMs: aiMs, model: model, message: items.length ? '' : (parsed.message || '聽不太懂，可以換個說法嗎？') };
 }
 
@@ -173,17 +176,53 @@ function shortErr_(res) {
   try { return JSON.parse(res.getContentText()).error.message.slice(0, 200); } catch (e) { return res.getContentText().slice(0, 200); }
 }
 
-function normalizeItem_(it) {
+/* ========== 記帳分類（可在 App 設定頁自訂，存在指令碼屬性） ========== */
+
+function getCategories_() {
+  try {
+    const c = JSON.parse(PROPS.getProperty('CATEGORIES') || 'null');
+    if (c && c.expense && c.expense.length && c.income && c.income.length) return c;
+  } catch (e) { /* 格式壞掉就用預設 */ }
+  return { expense: EXPENSE_CATS.slice(), income: INCOME_CATS.slice() };
+}
+
+function setCategories_(c) {
+  const clean = list => {
+    const out = [];
+    (Array.isArray(list) ? list : []).forEach(s => {
+      s = String(s || '').trim().slice(0, 10);
+      if (s && out.indexOf(s) < 0) out.push(s);
+    });
+    return out.slice(0, 30);
+  };
+  const next = { expense: clean(c && c.expense), income: clean(c && c.income) };
+  if (!next.expense.length || !next.income.length) throw new Error('支出和收入至少各要保留一個分類');
+  PROPS.setProperty('CATEGORIES', JSON.stringify(next));
+  return next;
+}
+
+/**
+ * 整理一筆資料。
+ * cats 有給時（AI 解析）：分類必須在清單內，否則歸到「其他」或最後一個分類。
+ * cats 沒給時（使用者手動儲存或修改）：接受任何分類名稱，讓已刪除分類的舊資料仍可保留原分類。
+ */
+function normalizeItem_(it, cats) {
   if (!it || typeof it !== 'object') return null;
   const today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
   const date = /^\d{4}-\d{2}-\d{2}$/.test(it.date) ? it.date : today;
   if (it.type === 'expense') {
     const kind = it.kind === '收入' ? '收入' : '支出';
-    const cats = kind === '收入' ? INCOME_CATS : EXPENSE_CATS;
+    let category = String(it.category || '').trim().slice(0, 20);
+    if (cats) {
+      const list = kind === '收入' ? cats.income : cats.expense;
+      if (list.indexOf(category) < 0) category = list.indexOf('其他') >= 0 ? '其他' : list.indexOf('其他收入') >= 0 ? '其他收入' : list[list.length - 1];
+    } else if (!category) {
+      category = kind === '收入' ? '其他收入' : '其他';
+    }
     return {
       type: 'expense', kind: kind,
       amount: Math.abs(Number(it.amount)) || 0,
-      category: cats.indexOf(it.category) >= 0 ? it.category : cats[cats.length - 1],
+      category: category,
       payment: PAYMENTS.indexOf(it.payment) >= 0 ? it.payment : '現金',
       date: date, note: String(it.note || '')
     };
