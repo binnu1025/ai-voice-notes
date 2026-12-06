@@ -102,18 +102,15 @@ main { position: relative; }
   position: relative; overflow: visible;
   background: linear-gradient(155deg, #4b372b 0%, #3a2a20 100%);
   color: #faf4ec; border-radius: 24px; padding: 20px;
-  margin-top: 12px;
+  margin-top: 22px;
   box-shadow: 0 12px 26px rgba(58, 42, 32, .22);
 }
-/* 貓屋屋頂小貓耳輪廓 */
-.cat-house::before,
-.cat-house::after {
-  content: ''; position: absolute; top: -9px;
-  width: 24px; height: 18px; background: #4b372b;
-  border-radius: 8px 16px 0 0; z-index: -1; pointer-events: none;
+/* 精緻尖尖橘貓耳朵 SVG */
+.cat-ears-svg {
+  position: absolute; top: -21px; left: 18px;
+  width: 96px; height: 25px; overflow: visible;
+  pointer-events: none; z-index: 1;
 }
-.cat-house::before { left: 26px; transform: rotate(-14deg); }
-.cat-house::after { left: 56px; transform: rotate(14deg) scaleX(-1); }
 
 /* 首頁拱形暖米貓屋窗戶（雙貓靜態融底） */
 .cat-window {
@@ -147,7 +144,7 @@ main { position: relative; }
 .ledger-hero {
   position: relative; overflow: visible;
   background: linear-gradient(155deg, #4b372b 0%, #3a2a20 100%);
-  margin-top: 14px;
+  margin-top: 22px;
 }
 .cat-over-banner {
   display: flex; align-items: center; gap: 12px;
@@ -173,14 +170,6 @@ main { position: relative; }
 .cat-banner-title { font-size: 16px; font-weight: 700; color: var(--ink); }
 .todo-field { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: 11.5px; font-weight: 600; color: var(--muted); }
 .todo-field input { margin: 0; }
-.cat-fab::before,
-.cat-fab::after {
-  content: ''; position: absolute; top: -5px;
-  width: 14px; height: 14px; background: var(--accent);
-  border-radius: 50% 50% 0 50%; z-index: -1;
-}
-.cat-fab::before { left: 6px; transform: rotate(-20deg); }
-.cat-fab::after { right: 6px; transform: rotate(20deg) scaleX(-1); }
 .hero-label { font-size: 13px; color: #c7bbb0; }
 .hero-amount { font-size: 36px; font-weight: 700; letter-spacing: -.02em; margin: 4px 0 16px; line-height: 1.15; }
 .hero-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -553,15 +542,16 @@ label input, label select { margin-top: 6px; font-weight: 400; }
 .stats b.pos { color: var(--pos); }
 .stats > div > span + b + span { font-size: 11px; color: var(--muted); margin-top: 2px; }
 
-.fab {
-  position: fixed; right: max(18px, calc(50% - 262px)); bottom: calc(88px + env(safe-area-inset-bottom));
-  width: 54px; height: 54px; border-radius: 50%; border: none; background: var(--accent); color: #fff;
-  box-shadow: 0 6px 18px rgba(201, 111, 59, .38); display: grid; place-items: center; cursor: pointer; z-index: 15;
-  transition: transform .12s, background .15s;
+.fab.paw-fab {
+  position: fixed; right: max(16px, calc(50% - 264px)); bottom: calc(86px + env(safe-area-inset-bottom));
+  width: 64px; height: 64px; border: none; background: none; padding: 0;
+  display: grid; place-items: center; cursor: pointer; z-index: 15;
+  filter: drop-shadow(0 6px 12px rgba(181, 101, 61, .38));
+  transition: transform .12s;
 }
-.fab:active { transform: scale(.93); background: #a85a2d; }
-.fab svg { width: 25px; height: 25px; stroke-width: 2.2; }
-#view-ledger { padding-bottom: 112px; }
+.fab.paw-fab:active { transform: scale(.91); }
+.fab.paw-fab .paw-svg { width: 62px; height: 62px; fill: none; stroke: none; }
+#view-ledger { padding-bottom: 116px; }
 
 /* ===== 訂閱頁 ===== */
 .back { margin: 2px 0 6px; padding-left: 0; }
@@ -747,7 +737,7 @@ details.panel.collapsible[open] summary::after { transform: rotate(-135deg) tran
 }
 .cat-cell:active { transform: scale(.95); }
 .cat-cell span:last-child { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cat-cell .ico { width: 42px; height: 42px; border-radius: 50%; opacity: .7; transition: transform .15s, opacity .15s, box-shadow .15s; }
+.cat-cell .ico { width: 54px; height: 54px; border-radius: 50%; opacity: .88; transition: transform .15s, opacity .15s, box-shadow .15s; }
 .cat-cell.active { background: var(--bg); color: var(--ink); font-weight: 700; }
 .cat-cell.active .ico { opacity: 1; transform: scale(1.06); box-shadow: 0 4px 12px rgba(46, 38, 33, .2); }
 
