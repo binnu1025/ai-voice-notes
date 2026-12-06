@@ -38,6 +38,12 @@
 3. 在「Gemini 金鑰」貼上金鑰，按「送出金鑰」
 4. Chrome 選單 →「加到主畫面」，之後就像一般 App 一樣使用
 
+## 部署資訊
+
+- App 網址：https://binnu1025.github.io/ai-voice-notes/
+- Apps Script 專案（只有擁有者能開）：https://script.google.com/d/17yASo5lK0j_i456A52OICKotQQ3oYZHjg1o-vXrJ7xwHbSHMqgK1kUIw/edit
+- 後端網址：在 Apps Script 編輯器右上「部署」→「管理部署作業」可以看到 `…/exec` 結尾的網址
+
 ## 自行部署
 
 ```bash
