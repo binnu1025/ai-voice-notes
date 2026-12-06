@@ -70,7 +70,7 @@ function demoApi(action, p) {
     case 'ping': return { hasKey: false, calendar: '試用模式', sheetUrl: '' };
     case 'parse': {
       const text = p.text;
-      const m = text.match(/(\d+(?:\.\d+)?)\s*(元|塊)?/);
+      const m = text.match(/(?<![\d.:：])(\d+(?:\.\d+)?)(?![\d.]*\s*(點|時|:|：|號|月|日|分))\s*(元|塊)?/);
       if (m) {
         const cat = /餐|飯|麵|飲|咖啡|吃|早餐|午餐|晚餐/.test(text) ? '餐飲' : /車|油|捷運|公車|高鐵|計程/.test(text) ? '交通' : '其他';
         return { text: text, items: [{ type: 'expense', kind: '支出', amount: Number(m[1]), category: cat, payment: '現金', date: today(), note: text.replace(m[0], '').trim() }], message: '' };
@@ -103,6 +103,7 @@ function updateBadge() {
   const b = $('#badge');
   b.hidden = !n && !isDemo();
   b.textContent = n ? n + ' 筆待同步' : '試用模式';
+  $('#demoNotice').hidden = !isDemo();
 }
 
 async function flushPending() {
@@ -327,7 +328,8 @@ function renderEventList(ul, evs, emptyText) {
   ul.innerHTML = evs.map(ev => '<li>' +
     '<div class="time-box">' + (ev.allDay ? '<b>整天</b>' : '<b>' + ev.start.slice(11) + '</b><span>' + ev.end.slice(11) + '</span>') + '</div>' +
     '<div class="main"><div class="t">' + esc(ev.title) + '</div>' +
-    (ev.location ? '<div class="sub">' + esc(ev.location) + '</div>' : '') + '</div>' +
+    (ev.location ? '<div class="sub"><a class="map-link" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' +
+      encodeURIComponent(ev.location) + '">' + icon('pin') + esc(ev.location) + '</a></div>' : '') + '</div>' +
     (ev.fromApp ? '<span class="tag">語音</span><button class="btn small danger" data-del-ev="' + esc(ev.id) + '">刪除</button>' : '') +
     '</li>').join('');
 }
@@ -548,6 +550,7 @@ function refreshAll() {
 }
 
 document.querySelectorAll('.tabbar button').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
+document.querySelectorAll('[data-goto]').forEach(b => b.addEventListener('click', () => showView(b.dataset.goto)));
 $('#micBtn').addEventListener('click', startMic);
 $('#sendBtn').addEventListener('click', () => submitText($('#textInput').value));
 window.addEventListener('online', flushPending);
@@ -565,4 +568,3 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 updateBadge();
 loadHome();
 flushPending();
-if (isDemo()) setTimeout(() => toast('目前是試用模式，到「設定」填入後端網址即可連上 Google', 3500), 600);
