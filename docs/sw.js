@@ -1,11 +1,11 @@
 // 離線快取：一律先向伺服器拿最新版（略過瀏覽器快取），沒網路或逾時時用離線快取
 // 每次更新前端時，請同步調整這裡的版本號和 index.html 裡的 ?v=
-const CACHE = 'voice-notes-v21';
+const CACHE = 'voice-notes-v22';
 const SHELL = [
-  './', 'index.html', 'style.css?v=21', 'parser.js?v=21', 'app.js?v=21', 'manifest.webmanifest?v=21',
-  'icons/icon-192.png?v=21', 'icons/icon-512.png?v=21',
-  'icons/cat-hero.jpg?v=21', 'icons/cat-listen.jpg?v=21', 'icons/cat-think.jpg?v=21',
-  'icons/cat-sweat.jpg?v=21', 'icons/cat-sleep.jpg?v=21', 'icons/cat-amway.jpg?v=21', 'icons/cat-play.jpg?v=21'
+  './', 'index.html', 'style.css?v=22', 'parser.js?v=22', 'app.js?v=22', 'manifest.webmanifest?v=22',
+  'icons/cat-app-192.png?v=22', 'icons/cat-app-512.png?v=22',
+  'icons/cat-hero.jpg?v=22', 'icons/cat-listen.jpg?v=22', 'icons/cat-think.jpg?v=22',
+  'icons/cat-sweat.jpg?v=22', 'icons/cat-sleep.jpg?v=22', 'icons/cat-amway.jpg?v=22', 'icons/cat-play.jpg?v=22'
 ];
 
 self.addEventListener('install', e => {

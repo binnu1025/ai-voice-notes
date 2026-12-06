@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.11';
+const APP_VERSION = '1.12';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -19,27 +19,20 @@ const EARTH = ['#b5653d', '#6f6d4a', '#c9a26b', '#8a5a44', '#5f7a4f', '#9a8f7f',
 const catColor = c => CAT_COLORS[c] || EARTH[[...String(c)].reduce((h, ch) => (h * 31 + ch.codePointAt(0)) >>> 0, 7) % EARTH.length];
 const icon = id => '<svg><use href="#i-' + id + '"/></svg>';
 
-/* ================= 暖水彩雙貓情境夥伴 ================= */
+/* ================= 暖水彩雙貓情境夥伴（靜態融底） ================= */
 const CAT_MOODS = {
-  listen: 'icons/cat-listen.jpg?v=21',
-  think: 'icons/cat-think.jpg?v=21',
-  sweat: 'icons/cat-sweat.jpg?v=21',
-  sleep: 'icons/cat-sleep.jpg?v=21',
-  happy: 'icons/cat-hero.jpg?v=21'
+  listen: 'icons/cat-listen.jpg?v=22',
+  think: 'icons/cat-think.jpg?v=22',
+  sweat: 'icons/cat-sweat.jpg?v=22',
+  sleep: 'icons/cat-sleep.jpg?v=22',
+  happy: 'icons/cat-hero.jpg?v=22'
 };
 function mascotSvg(mood) {
   const src = CAT_MOODS[mood] || CAT_MOODS.happy;
-  return '<img class="cat-art cat-mood-' + esc(mood) + '" src="' + src + '" alt="" aria-hidden="true">';
+  return '<img class="cat-art" src="' + src + '" alt="" aria-hidden="true">';
 }
-function cheerHero() {
-  const el = $('#heroMascot');
-  if (!el) return;
-  el.classList.remove('cheer');
-  void el.offsetWidth;
-  el.classList.add('cheer');
-  setTimeout(() => el.classList.remove('cheer'), 800);
-}
-const emptyHtml = (tag, text) => '<' + tag + ' class="empty"><div class="empty-mascot">' + mascotSvg('sleep') + '</div><div>' + text + '</div></' + tag + '>';
+function cheerHero() { /* 依使用者偏好保持靜止 */ }
+const emptyHtml = (tag, text) => '<' + tag + ' class="empty cat-nest"><div class="empty-mascot">' + mascotSvg('sleep') + '</div><div>' + text + '</div></' + tag + '>';
 
 const $ = s => document.querySelector(s);
 const LS = {
@@ -1715,8 +1708,8 @@ const CAT_ICONS = [
   [/教育|書|學|課/, 'book'], [/電信|手機|網路|電話/, 'phone'], [/訂閱|會員/, 'repeat'], [/其他/, 'dots']
 ];
 const CAT_PHOTO_ICONS = [
-  [/安麗|amway/i, 'icons/cat-amway.jpg?v=21'],
-  [/娛樂|遊戲|電影|旅|休閒/, 'icons/cat-play.jpg?v=21']
+  [/安麗|amway/i, 'icons/cat-amway.jpg?v=22'],
+  [/娛樂|遊戲|電影|旅|休閒/, 'icons/cat-play.jpg?v=22']
 ];
 function catPhoto(text) {
   const hit = CAT_PHOTO_ICONS.find(([re]) => re.test(String(text || '')));
@@ -1747,7 +1740,7 @@ const BRAND_ICONS = [
   [/kkbox/i, 'b-kkbox', '#00aed8']
 ];
 function brandIco(name, fallbackCat) {
-  if (/安麗|amway/i.test(String(name || ''))) return '<span class="ico cat-photo-ico"><img class="ico-photo" src="icons/cat-amway.jpg?v=21" alt=""></span>';
+  if (/安麗|amway/i.test(String(name || ''))) return '<span class="ico cat-photo-ico"><img class="ico-photo" src="icons/cat-amway.jpg?v=22" alt=""></span>';
   const hit = BRAND_ICONS.find(([re]) => re.test(String(name || '')));
   if (hit) return '<span class="ico brand-ico" style="background:' + hit[2] + '">' + icon(hit[1]) + '</span>';
   return catIco(fallbackCat);
@@ -1804,7 +1797,7 @@ function renderLedger() {
   const showBudget = ledgerPeriod === 'month' || ledgerPeriod === 'year';
   $('#budgetRing').hidden = !showBudget;
   const line = $('#budgetLine');
-  const lm = $('#ledgerMascot');
+  const overBanner = $('#ledgerOverBanner');
   let overBudget = false;
   if (showBudget && budget > 0) {
     const b = ledgerPeriod === 'year' ? budget * 12 : budget, used = sumOut / b, left = b - sumOut;
@@ -1825,9 +1818,11 @@ function renderLedger() {
     $('#budgetPct').textContent = '預算';
     line.hidden = true;
   }
-  if (lm) {
-    const mood = overBudget ? 'sweat' : 'happy';
-    if (lm.dataset.mood !== mood) { lm.dataset.mood = mood; lm.innerHTML = mascotSvg(mood); }
+  if (overBanner) {
+    overBanner.hidden = !overBudget;
+    if (overBudget && !overBanner.innerHTML) {
+      overBanner.innerHTML = '<div class="cat-over-art">' + mascotSvg('sweat') + '</div><div><b>喵嗚！預算超支了</b><span>錢包快空了，接下來幾天一起省一點～</span></div>';
+    }
   }
 
   renderSubsSummary();
