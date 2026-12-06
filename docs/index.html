@@ -8,7 +8,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=13">
+  <link rel="stylesheet" href="style.css?v=14">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -212,6 +212,15 @@
       </div>
 
       <div class="panel">
+        <h2>辨識模式</h2>
+        <p class="hint">快速：用輕量模型，通常快 1～2 秒；聽不懂時會自動改用精準模式再試一次。</p>
+        <div class="choice two" id="speedChoice">
+          <button data-speed="fast">快速</button>
+          <button data-speed="accurate">精準</button>
+        </div>
+      </div>
+
+      <div class="panel">
         <h2>錄音提示</h2>
         <p class="hint">按下麥克風和錄音結束時的提示方式。</p>
         <div class="choice" id="feedbackChoice">
@@ -296,6 +305,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script src="app.js?v=13"></script>
+  <script src="app.js?v=14"></script>
 </body>
 </html>

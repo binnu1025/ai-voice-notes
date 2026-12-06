@@ -17,6 +17,7 @@ const INCOME_CATS = ['薪水', '獎金', '其他收入'];
 const PAYMENTS = ['現金', '信用卡', '行動支付'];
 const APP_MARK = '🎤 語音記事建立';
 const DEFAULT_MODEL = 'gemini-flash-latest';
+const FAST_MODEL = 'gemini-flash-lite-latest'; // 快速模式：輕量模型，回應快很多
 
 /* ========== 第一次設定：在 Apps Script 編輯器中執行一次 ========== */
 
@@ -72,7 +73,7 @@ function route_(action, b) {
     case 'setKey': return setKey_(b.key, b.model);
     case 'categories': return getCategories_();
     case 'setCategories': return setCategories_(b.categories);
-    case 'parse': return parse_(b.text, b.audio, b.mimeType);
+    case 'parse': return parse_(b.text, b.audio, b.mimeType, b.speed);
     case 'save': return withLock_(() => saveItems_(b.items || []));
     case 'sync': return withLock_(() => sync_(b));
     case 'expenses': return listExpenses_(b.month);
@@ -105,12 +106,13 @@ function setKey_(key, model) {
 /* ========== Gemini 解析 ========== */
 
 /** 文字或錄音（base64）都走這裡：Gemini 一次完成「聽寫 + 解析」 */
-function parse_(text, audio, mimeType) {
+function parse_(text, audio, mimeType, speed) {
+  const tStart = Date.now();
   text = String(text || '').trim();
   if (!text && !audio) throw new Error('沒有收到內容');
   const key = PROPS.getProperty('GEMINI_API_KEY');
   if (!key) throw new Error('尚未設定 Gemini 金鑰，請到設定頁填入');
-  const model = PROPS.getProperty('GEMINI_MODEL') || DEFAULT_MODEL;
+  const mainModel = PROPS.getProperty('GEMINI_MODEL') || DEFAULT_MODEL;
   const cats = getCategories_();
 
   const now = new Date();
@@ -144,44 +146,67 @@ function parse_(text, audio, mimeType) {
   const userParts = [{ text: prompt }];
   if (audio) userParts.push({ inline_data: { mime_type: mimeType || 'audio/wav', data: audio } });
 
-  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
-  const call = noThinking => {
-    const gen = { responseMimeType: 'application/json', temperature: 0.1 };
-    if (noThinking) gen.thinkingConfig = { thinkingBudget: 0 }; // 這個工作不需要「思考」，關掉會快很多
-    return UrlFetchApp.fetch(url, {
-      method: 'post',
-      contentType: 'application/json',
-      headers: { 'x-goog-api-key': key },
-      payload: JSON.stringify({ contents: [{ role: 'user', parts: userParts }], generationConfig: gen }),
-      muteHttpExceptions: true
-    });
+  // 關閉「思考」會快很多；不同世代的模型設定方式不同，試過一次就記住哪種可用
+  const THINK = { budget: { thinkingBudget: 0 }, level: { thinkingLevel: 'minimal' }, none: null };
+  const callModel = model => {
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
+    const fetchWith = mode => {
+      const gen = { responseMimeType: 'application/json', temperature: 0.1 };
+      if (THINK[mode]) gen.thinkingConfig = THINK[mode];
+      return UrlFetchApp.fetch(url, {
+        method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key },
+        payload: JSON.stringify({ contents: [{ role: 'user', parts: userParts }], generationConfig: gen }),
+        muteHttpExceptions: true
+      });
+    };
+    const cfgKey = 'THINK_CFG_' + model;
+    const known = PROPS.getProperty(cfgKey);
+    const order = known ? [known] : ['budget', 'level', 'none'];
+    let res, mode;
+    for (let i = 0; i < order.length; i++) {
+      mode = order[i];
+      res = fetchWith(mode);
+      if (!(res.getResponseCode() === 400 && /thinking/i.test(res.getContentText()))) break;
+    }
+    if (!known && res.getResponseCode() < 300) PROPS.setProperty(cfgKey, mode);
+    return { res: res, mode: mode, model: model };
+  };
+  const check = (r) => {
+    const code = r.res.getResponseCode();
+    if (code === 429) throw new Error('Gemini 免費額度暫時用完，請過一分鐘再試');
+    if (code === 400 || code === 403) throw new Error('Gemini 金鑰或模型設定有問題（' + code + '）：' + shortErr_(r.res));
+    if (code === 404) throw new Error('找不到 Gemini 模型「' + r.model + '」，請到設定頁換一個模型名稱');
+    if (code >= 300) throw new Error('Gemini 回應錯誤（' + code + '）：' + shortErr_(r.res));
+  };
+  const readItems = r => {
+    const out = JSON.parse(r.res.getContentText());
+    const parts = (((out.candidates || [])[0] || {}).content || {}).parts || [];
+    const raw = parts.map(p => p.text || '').join('').replace(/^```(?:json)?\s*|\s*```$/g, '');
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch (e) { return null; }
+    const items = (Array.isArray(parsed) ? parsed : (parsed.items || [])).map(it => normalizeItem_(it, cats)).filter(Boolean);
+    return { parsed: parsed, items: items };
   };
 
-  // 有些模型不接受關閉思考的設定：失敗一次就記住，之後不再嘗試
-  const skipKey = 'NO_THINK_CFG_' + model;
   const t0 = Date.now();
-  let res = call(PROPS.getProperty(skipKey) !== '1');
-  if (res.getResponseCode() === 400 && PROPS.getProperty(skipKey) !== '1' && /thinking/i.test(res.getContentText())) {
-    PROPS.setProperty(skipKey, '1');
-    res = call(false);
+  let r, got = null, fellBack = false;
+  if (speed !== 'accurate' && FAST_MODEL !== mainModel) {
+    try {
+      r = callModel(FAST_MODEL);
+      if (r.res.getResponseCode() < 300) got = readItems(r);
+    } catch (e) { got = null; }
+    if (!got || !got.items.length) fellBack = true; // 快速模型沒解析出東西，改用精準模型再試一次
+  }
+  if (!got || !got.items.length) {
+    r = callModel(mainModel);
+    check(r);
+    got = readItems(r);
+    if (!got) throw new Error('Gemini 回傳格式無法解讀，請再說一次');
   }
   const aiMs = Date.now() - t0;
-
-  const code = res.getResponseCode();
-  if (code === 429) throw new Error('Gemini 免費額度暫時用完，請過一分鐘再試');
-  if (code === 400 || code === 403) throw new Error('Gemini 金鑰或模型設定有問題（' + code + '）：' + shortErr_(res));
-  if (code === 404) throw new Error('找不到 Gemini 模型「' + model + '」，請到設定頁換一個模型名稱');
-  if (code >= 300) throw new Error('Gemini 回應錯誤（' + code + '）：' + shortErr_(res));
-
-  const out = JSON.parse(res.getContentText());
-  const parts = (((out.candidates || [])[0] || {}).content || {}).parts || [];
-  const raw = parts.map(p => p.text || '').join('').replace(/^```(?:json)?\s*|\s*```$/g, '');
-  let parsed;
-  try { parsed = JSON.parse(raw); } catch (e) { throw new Error('Gemini 回傳格式無法解讀，請再說一次'); }
-
-  const items = (Array.isArray(parsed) ? parsed : (parsed.items || [])).map(it => normalizeItem_(it, cats)).filter(Boolean);
+  const parsed = got.parsed, items = got.items, model = r.model;
   const heard = text || String(parsed.transcript || '').trim();
-  return { text: heard, items: items, aiMs: aiMs, model: model, message: items.length ? '' : (parsed.message || (audio && !heard ? '沒有聽到內容，再說一次看看' : '聽不太懂，可以換個說法嗎？')) };
+  return { text: heard, items: items, aiMs: aiMs, serverMs: Date.now() - tStart, model: model, think: r.mode, fellBack: fellBack, message: items.length ? '' : (parsed.message || (audio && !heard ? '沒有聽到內容，再說一次看看' : '聽不太懂，可以換個說法嗎？')) };
 }
 
 function shortErr_(res) {

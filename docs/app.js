@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.03';
+const APP_VERSION = '1.04';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -491,7 +491,7 @@ async function toggleRecording() {
     const th = Math.max(0.012, r.noise * 2.5);
     if (rms > th) { r.spoke = true; r.silent = 0; } else r.silent += ms;
     $('#micLevel').style.transform = 'scale(' + (1 + Math.min(rms / th, 4) * 0.12).toFixed(2) + ')';
-    if ((r.spoke && r.silent > 1400) || r.total > 30000 || (!r.spoke && r.total > 7000)) stopRecording();
+    if ((r.spoke && r.silent > 1000) || r.total > 30000 || (!r.spoke && r.total > 7000)) stopRecording();
   };
   src.connect(proc);
   proc.connect(ctx.destination);
@@ -507,6 +507,9 @@ async function stopRecording() {
   r.ctx.close();
   feedback('stop');
   if (!r.spoke || r.total < 500) { setMic('idle', '沒有聽到聲音，再試一次'); return; }
+  // 去掉結尾的靜音再上傳（檔案更小、AI 處理更快）
+  const tail = Math.floor(Math.max(0, r.silent - 300) / 1000 * r.rate / 4096);
+  if (tail > 0) r.chunks.splice(r.chunks.length - tail, tail);
   const wav = encodeWav(r.chunks, r.rate, 16000);
   const b64 = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.readAsDataURL(wav); });
   submitInput({ audio: b64, mimeType: 'audio/wav' });
@@ -546,9 +549,13 @@ async function submitInput(payload) {
   setMic('busy');
   const t0 = performance.now();
   try {
-    const res = await api('parse', payload);
+    const tick = setInterval(() => { $('#micHint').textContent = 'AI 辨識中… ' + ((performance.now() - t0) / 1000).toFixed(1) + ' 秒'; }, 100);
+    let res;
+    try { res = await api('parse', Object.assign({ speed: LS.get('speed', 'fast') }, payload)); } finally { clearInterval(tick); }
     const sec = ms => (ms / 1000).toFixed(1) + ' 秒';
-    heardMeta = '總共 ' + sec(performance.now() - t0) + (res.aiMs != null ? '｜AI ' + sec(res.aiMs) : '');
+    const total = performance.now() - t0;
+    heardMeta = '共 ' + sec(total) + (res.aiMs != null ? '（AI ' + sec(res.aiMs) + '、網路與伺服器 ' + sec(total - res.aiMs) + '）' : '') +
+      (res.model ? '｜' + (/lite/.test(res.model) ? '快速' : '精準') + (res.fellBack ? '（快速沒聽懂，已改用精準）' : '') : '');
     if (!res.items.length) { toast(res.message || '聽不太懂，可以換個說法嗎？', 3500); setMic('idle'); return; }
     heardText = res.text || payload.text || '';
     drafts = res.items;
@@ -1276,6 +1283,7 @@ function fillSettings() {
   $('#setUrl').value = s.url;
   $('#setToken').value = s.token;
   document.querySelectorAll('[data-fb]').forEach(b => b.classList.toggle('active', b.dataset.fb === LS.get('feedback', 'vibrate')));
+  document.querySelectorAll('[data-speed]').forEach(b => b.classList.toggle('active', b.dataset.speed === LS.get('speed', 'fast')));
   renderCatEditor();
   updateBadge();
   refreshKeyStatus();
@@ -1341,6 +1349,11 @@ $('#restoreBtn').addEventListener('click', async () => {
   if (await syncNow({ full: true, loud: true })) toast('✅ 還原完成，共 ' + DB.expenses.length + ' 筆記帳、' + DB.subs.length + ' 項訂閱', 3500);
 });
 
+document.querySelectorAll('[data-speed]').forEach(b => b.addEventListener('click', () => {
+  LS.set('speed', b.dataset.speed);
+  document.querySelectorAll('[data-speed]').forEach(x => x.classList.toggle('active', x === b));
+  toast(b.dataset.speed === 'fast' ? '已切換為快速模式' : '已切換為精準模式');
+}));
 document.querySelectorAll('[data-fb]').forEach(b => b.addEventListener('click', () => {
   LS.set('feedback', b.dataset.fb);
   document.querySelectorAll('[data-fb]').forEach(x => x.classList.toggle('active', x === b));
