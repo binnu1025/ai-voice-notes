@@ -8,7 +8,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -128,7 +128,8 @@
 
       <div class="panel">
         <h2>Gemini 金鑰</h2>
-        <p class="hint">金鑰只會送到你自己的 Apps Script 保存，不會存在這支手機或 GitHub。</p>
+        <p id="keyStatus" class="key-status">檢查中…</p>
+        <p class="hint">金鑰只會送到你自己的 Apps Script 保存，不會存在這支手機或 GitHub，所以送出後欄位會清空。</p>
         <label>API 金鑰
           <input id="setKey" type="password" autocomplete="off" placeholder="AIza...">
         </label>
@@ -155,6 +156,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script src="app.js?v=4"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

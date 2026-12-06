@@ -501,6 +501,21 @@ function fillSettings() {
   const s = settings();
   $('#setUrl').value = s.url;
   $('#setToken').value = s.token;
+  refreshKeyStatus();
+}
+
+function showKeyStatus(hasKey) {
+  const el = $('#keyStatus');
+  el.className = 'key-status ' + (hasKey ? 'ok' : 'bad');
+  el.textContent = hasKey ? '✅ 已設定（後端已保存金鑰）' : '尚未設定，請貼上金鑰後按「送出金鑰」';
+}
+
+async function refreshKeyStatus() {
+  const el = $('#keyStatus');
+  if (isDemo()) { el.className = 'key-status'; el.textContent = '請先完成上方的連線設定'; return; }
+  el.className = 'key-status'; el.textContent = '檢查中…';
+  try { showKeyStatus((await api('ping')).hasKey); }
+  catch (e) { el.className = 'key-status bad'; el.textContent = '無法確認：' + e.message; }
 }
 
 $('#saveSettings').addEventListener('click', async () => {
@@ -516,6 +531,7 @@ $('#saveSettings').addEventListener('click', async () => {
   $('#connStatus').textContent = '測試連線中…';
   try {
     const r = await api('ping');
+    showKeyStatus(r.hasKey);
     $('#connStatus').innerHTML = '✅ 連線成功｜日曆：' + esc(r.calendar) + '｜Gemini 金鑰：' + (r.hasKey ? '已設定' : '<b>尚未設定</b>') +
       (r.sheetUrl ? '<br><a href="' + esc(r.sheetUrl) + '" target="_blank" rel="noopener">開啟記帳試算表</a>' : '');
     flushPending();
@@ -532,6 +548,7 @@ $('#saveKey').addEventListener('click', async () => {
   try {
     const r = await api('setKey', { key: key, model: model });
     $('#setKey').value = '';
+    showKeyStatus(r.hasKey);
     toast(r.hasKey ? '✅ 金鑰已保存到你的 Apps Script' : '金鑰未設定');
   } catch (e) { toast(e.message, 4000); }
 });

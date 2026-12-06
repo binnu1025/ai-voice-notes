@@ -54,6 +54,9 @@ h2 { font-size: 16px; font-weight: 700; color: var(--ink); margin: 0 0 10px; }
 .notice div { flex: 1; font-size: 13px; line-height: 1.5; }
 .notice b { display: block; font-size: 14px; }
 .notice span { color: #8a5a44; }
+.key-status { font-size: 14px; font-weight: 600; margin: 0 0 4px; color: var(--muted); }
+.key-status.ok { color: var(--pos); }
+.key-status.bad { color: var(--neg); }
 .map-link { display: inline-flex; align-items: center; gap: 3px; color: var(--accent); text-decoration: none; font-weight: 600; }
 .map-link svg { width: 14px; height: 14px; }
 
