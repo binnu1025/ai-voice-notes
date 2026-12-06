@@ -6,93 +6,30 @@
  */
 'use strict';
 
-const APP_VERSION = '1.10';
+const APP_VERSION = '1.11';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
 const PAYMENTS = ['現金', '信用卡', '行動支付'];
 const CAT_COLORS = {
-  '餐飲': '#b5653d', '交通': '#6f6d4a', '購物': '#c9a26b', '娛樂': '#8a5a44', '居家': '#9a8f7f', '醫療': '#5f7a4f', '其他': '#cbbfae',
+  '餐飲': '#b5653d', '交通': '#6f6d4a', '購物': '#c9a26b', '娛樂': '#8a5a44', '居家': '#9a8f7f', '醫療': '#5f7a4f', '安麗': '#2b4c7e', '其他': '#cbbfae',
   '薪水': '#5f7a4f', '獎金': '#7f9a6a', '其他收入': '#a8b892'
 };
 const EARTH = ['#b5653d', '#6f6d4a', '#c9a26b', '#8a5a44', '#5f7a4f', '#9a8f7f', '#a8763e', '#7d8b6a', '#b98b73', '#665446', '#d0a77f', '#87765f'];
 const catColor = c => CAT_COLORS[c] || EARTH[[...String(c)].reduce((h, ch) => (h * 31 + ch.codePointAt(0)) >>> 0, 7) % EARTH.length];
 const icon = id => '<svg><use href="#i-' + id + '"/></svg>';
 
-/* ================= 情境動態小夥伴（不同表情與動畫） ================= */
+/* ================= 暖水彩雙貓情境夥伴 ================= */
+const CAT_MOODS = {
+  listen: 'icons/cat-listen.jpg?v=21',
+  think: 'icons/cat-think.jpg?v=21',
+  sweat: 'icons/cat-sweat.jpg?v=21',
+  sleep: 'icons/cat-sleep.jpg?v=21',
+  happy: 'icons/cat-hero.jpg?v=21'
+};
 function mascotSvg(mood) {
-  const base = (bFace, cFace, extra, cls) =>
-    '<svg class="m-svg m-' + cls + '" viewBox="0 0 120 92" aria-hidden="true">' +
-    '<g class="m-bunny">' +
-    '<path d="M54 30 C49 10 60 8 63 26" fill="#f5bcc6" stroke="#4a2e22" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>' +
-    '<path d="M71 26 C74 8 86 10 81 30" fill="#f5bcc6" stroke="#4a2e22" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>' +
-    '<path d="M40 84 C39 50 47 30 68 30 C89 30 97 50 96 84 Z" fill="#f5bcc6" stroke="#4a2e22" stroke-width="3.4" stroke-linejoin="round"/>' +
-    '<ellipse cx="52" cy="57" rx="5.5" ry="3.8" fill="#efa0af"/>' +
-    '<ellipse cx="84" cy="57" rx="5.5" ry="3.8" fill="#efa0af"/>' +
-    '<ellipse cx="68" cy="58" rx="9" ry="7.5" fill="#fff"/>' +
-    bFace +
-    '</g>' +
-    '<g class="m-chick">' +
-    '<path d="M12 84 C11 58 20 46 34 46 C48 46 56 58 55 84 Z" fill="#fff" stroke="#4a2e22" stroke-width="3.4" stroke-linejoin="round"/>' +
-    '<ellipse cx="22" cy="67" rx="4.2" ry="3" fill="#f5bcc6"/>' +
-    '<ellipse cx="46" cy="67" rx="4.2" ry="3" fill="#f5bcc6"/>' +
-    cFace +
-    '</g>' +
-    extra + '</svg>';
-
-  if (mood === 'listen') {
-    return base(
-      '<circle cx="59" cy="50" r="2.3" fill="#4a2e22"/><circle cx="77" cy="50" r="2.3" fill="#4a2e22"/>' +
-      '<path d="M64 57 Q68 61 72 57" fill="none" stroke="#4a2e22" stroke-width="2.6" stroke-linecap="round"/>',
-      '<circle cx="28" cy="62" r="2" fill="#4a2e22"/><circle cx="40" cy="62" r="2" fill="#4a2e22"/>' +
-      '<ellipse cx="34" cy="65" rx="3.2" ry="2.2" fill="#f5cf47" stroke="#4a2e22" stroke-width="2"/>',
-      '<g class="m-waves" fill="none" stroke="#b5653d" stroke-width="3" stroke-linecap="round">' +
-      '<path d="M98 38 Q105 46 98 54"/><path d="M105 32 Q115 46 105 60"/>' +
-      '<path d="M12 40 Q6 47 12 54"/></g>',
-      'listen'
-    );
-  }
-  if (mood === 'think') {
-    return base(
-      '<path d="M56 50 L62 51 M74 51 L80 50" stroke="#4a2e22" stroke-width="2.6" stroke-linecap="round"/>' +
-      '<circle cx="68" cy="59" r="2.5" fill="#4a2e22"/>',
-      '<circle cx="28" cy="62" r="2" fill="#4a2e22"/><circle cx="40" cy="62" r="2" fill="#4a2e22"/>' +
-      '<path d="M31 66 Q34 64 37 66" fill="none" stroke="#4a2e22" stroke-width="2.2" stroke-linecap="round"/>',
-      '<text x="96" y="34" class="m-q" font-size="22" font-weight="800" fill="#b5653d">?</text>' +
-      '<text x="107" y="46" class="m-q2" font-size="14" font-weight="800" fill="#c9a26b">?</text>',
-      'think'
-    );
-  }
-  if (mood === 'sweat') {
-    return base(
-      '<circle cx="59" cy="49" r="2.8" fill="#4a2e22"/><circle cx="77" cy="49" r="2.8" fill="#4a2e22"/>' +
-      '<path d="M63 60 Q65.5 56 68 60 Q70.5 64 73 60" fill="none" stroke="#4a2e22" stroke-width="2.4" stroke-linecap="round"/>',
-      '<circle cx="28" cy="61" r="2.4" fill="#4a2e22"/><circle cx="40" cy="61" r="2.4" fill="#4a2e22"/>' +
-      '<ellipse cx="34" cy="67" rx="3.4" ry="3" fill="#f5cf47" stroke="#4a2e22" stroke-width="2"/>',
-      '<path class="m-drop" d="M92 34 C92 34 97 42 97 45 A5 5 0 1 1 87 45 C87 42 92 34 92 34 Z" fill="#7ec8e3" stroke="#4a2e22" stroke-width="2"/>',
-      'sweat'
-    );
-  }
-  if (mood === 'sleep') {
-    return base(
-      '<path d="M55 51 Q59 54 63 51 M73 51 Q77 54 81 51" fill="none" stroke="#4a2e22" stroke-width="2.6" stroke-linecap="round"/>' +
-      '<path d="M65 58 Q68 60 71 58" fill="none" stroke="#4a2e22" stroke-width="2.4" stroke-linecap="round"/>',
-      '<path d="M25 63 Q28 65 31 63 M37 63 Q40 65 43 63" fill="none" stroke="#4a2e22" stroke-width="2.2" stroke-linecap="round"/>' +
-      '<ellipse cx="34" cy="67" rx="2.6" ry="1.8" fill="#f5cf47" stroke="#4a2e22" stroke-width="1.8"/>',
-      '<text x="90" y="34" class="m-z1" font-size="14" font-weight="800" fill="#a8988a">z</text>' +
-      '<text x="101" y="23" class="m-z2" font-size="18" font-weight="800" fill="#8c7d70">Z</text>',
-      'sleep'
-    );
-  }
-  return base(
-    '<path d="M56 51 Q59 47 62 51 M74 51 Q77 47 80 51" fill="none" stroke="#4a2e22" stroke-width="2.6" stroke-linecap="round"/>' +
-    '<path d="M63 57 Q68 63 73 57" fill="#d9727a" stroke="#4a2e22" stroke-width="2.4" stroke-linecap="round"/>',
-    '<path d="M26 62 Q28 59 30 62 M38 62 Q40 59 42 62" fill="none" stroke="#4a2e22" stroke-width="2.2" stroke-linecap="round"/>' +
-    '<ellipse cx="34" cy="66" rx="3" ry="2.2" fill="#f5cf47" stroke="#4a2e22" stroke-width="2"/>',
-    '<path class="m-star1" d="M98 20 L100 26 L106 28 L100 30 L98 36 L96 30 L90 28 L96 26 Z" fill="#f5cf47"/>' +
-    '<path class="m-star2" d="M18 32 L19.5 36 L23.5 37.5 L19.5 39 L18 43 L16.5 39 L12.5 37.5 L16.5 36 Z" fill="#e69a73"/>',
-    'happy'
-  );
+  const src = CAT_MOODS[mood] || CAT_MOODS.happy;
+  return '<img class="cat-art cat-mood-' + esc(mood) + '" src="' + src + '" alt="" aria-hidden="true">';
 }
 function cheerHero() {
   const el = $('#heroMascot');
@@ -1777,11 +1714,25 @@ const CAT_ICONS = [
   [/醫|藥|健康|保險/, 'med'], [/薪|工作|兼職/, 'work'], [/獎|紅包|禮/, 'gift'], [/投資|股|利息|理財/, 'chart'],
   [/教育|書|學|課/, 'book'], [/電信|手機|網路|電話/, 'phone'], [/訂閱|會員/, 'repeat'], [/其他/, 'dots']
 ];
+const CAT_PHOTO_ICONS = [
+  [/安麗|amway/i, 'icons/cat-amway.jpg?v=21'],
+  [/娛樂|遊戲|電影|旅|休閒/, 'icons/cat-play.jpg?v=21']
+];
+function catPhoto(text) {
+  const hit = CAT_PHOTO_ICONS.find(([re]) => re.test(String(text || '')));
+  return hit ? hit[1] : '';
+}
 function catIcon(c) {
+  const photo = catPhoto(c);
+  if (photo) return '<img class="ico-photo" src="' + photo + '" alt="">';
   const hit = CAT_ICONS.find(([re]) => re.test(c));
   return hit ? (hit[1] === 'home' || hit[1] === 'repeat' ? icon(hit[1]) : icon('c-' + hit[1])) : esc(String(c).slice(0, 1));
 }
-const catIco = c => '<span class="ico" style="background:' + catColor(c) + '">' + catIcon(c) + '</span>';
+const catIco = c => {
+  const photo = catPhoto(c);
+  if (photo) return '<span class="ico cat-photo-ico"><img class="ico-photo" src="' + photo + '" alt=""></span>';
+  return '<span class="ico" style="background:' + catColor(c) + '">' + catIcon(c) + '</span>';
+};
 
 const BRAND_ICONS = [
   [/line\s*premium|line\s*會員|line\s*tv|line\s*music|\bline\b/i, 'b-line', '#06c755'],
@@ -1796,6 +1747,7 @@ const BRAND_ICONS = [
   [/kkbox/i, 'b-kkbox', '#00aed8']
 ];
 function brandIco(name, fallbackCat) {
+  if (/安麗|amway/i.test(String(name || ''))) return '<span class="ico cat-photo-ico"><img class="ico-photo" src="icons/cat-amway.jpg?v=21" alt=""></span>';
   const hit = BRAND_ICONS.find(([re]) => re.test(String(name || '')));
   if (hit) return '<span class="ico brand-ico" style="background:' + hit[2] + '">' + icon(hit[1]) + '</span>';
   return catIco(fallbackCat);

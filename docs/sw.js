@@ -1,7 +1,12 @@
 // 離線快取：一律先向伺服器拿最新版（略過瀏覽器快取），沒網路或逾時時用離線快取
 // 每次更新前端時，請同步調整這裡的版本號和 index.html 裡的 ?v=
-const CACHE = 'voice-notes-v20';
-const SHELL = ['./', 'index.html', 'style.css?v=20', 'parser.js?v=20', 'app.js?v=20', 'manifest.webmanifest?v=20', 'icons/icon-192.png?v=20', 'icons/icon-512.png?v=20', 'icons/mascot.png?v=20'];
+const CACHE = 'voice-notes-v21';
+const SHELL = [
+  './', 'index.html', 'style.css?v=21', 'parser.js?v=21', 'app.js?v=21', 'manifest.webmanifest?v=21',
+  'icons/icon-192.png?v=21', 'icons/icon-512.png?v=21',
+  'icons/cat-hero.jpg?v=21', 'icons/cat-listen.jpg?v=21', 'icons/cat-think.jpg?v=21',
+  'icons/cat-sweat.jpg?v=21', 'icons/cat-sleep.jpg?v=21', 'icons/cat-amway.jpg?v=21', 'icons/cat-play.jpg?v=21'
+];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE)
