@@ -462,10 +462,10 @@ const COLLECTIONS = {
 // 貸款（我要還的，只追蹤進度、不進記帳）與借出（別人欠我的）
 COLLECTIONS.loans = {
   tab: '貸款借出',
-  headers: ['ID', '類型', '名稱', '種類', '金額', '扣款日', '總期數', '起始月份', '我負責期數', '我已付期數', '下次扣款日', '已還金額', '還款紀錄', '日期', '備註', '更新時間', '同步時間'],
+  headers: ['ID', '類型', '名稱', '種類', '金額', '扣款日', '總期數', '起始月份', '我負責期數', '我已付期數', '下次扣款日', '已還金額', '還款紀錄', '日期', '備註', '誰在繳', '更新時間', '同步時間'],
   textCols: [8, 11, 14],
   toRow: r => [r.id, r.kind === 'lend' ? '借出' : '貸款', r.name, r.loanType || '', r.amount, r.payDay || '', r.total || '', r.startMonth || '',
-    r.myTotal || '', r.myPaid || 0, r.nextDue || '', r.repaid || 0, JSON.stringify(r.history || []), r.date || '', r.note || '', r.updatedAt || 0],
+    r.myTotal || '', r.myPaid || 0, r.nextDue || '', r.repaid || 0, JSON.stringify(r.history || []), r.date || '', r.note || '', r.payBy || '', r.updatedAt || 0],
   fromRow: v => {
     const d = x => x instanceof Date ? Utilities.formatDate(x, TZ, 'yyyy-MM-dd') : String(x || '');
     let hist = [];
@@ -475,7 +475,7 @@ COLLECTIONS.loans = {
       amount: Number(v[4]) || 0, payDay: Number(v[5]) || 0, total: Number(v[6]) || 0,
       startMonth: v[7] instanceof Date ? Utilities.formatDate(v[7], TZ, 'yyyy-MM') : String(v[7] || ''),
       myTotal: Number(v[8]) || 0, myPaid: Number(v[9]) || 0, nextDue: d(v[10]), repaid: Number(v[11]) || 0,
-      history: Array.isArray(hist) ? hist : [], date: d(v[13]), note: String(v[14] || ''), updatedAt: Number(v[15]) || 0
+      history: Array.isArray(hist) ? hist : [], date: d(v[13]), note: String(v[14] || ''), payBy: String(v[15] || ''), updatedAt: Number(v[16]) || 0
     };
   },
   clean: r => {
@@ -488,7 +488,8 @@ COLLECTIONS.loans = {
       startMonth: /^\d{4}-\d{2}$/.test(r.startMonth || '') ? r.startMonth : '',
       myTotal: n(r.myTotal, 600), myPaid: n(r.myPaid, 600), nextDue: ymd(r.nextDue), repaid: Math.abs(Number(r.repaid)) || 0,
       history: (Array.isArray(r.history) ? r.history : []).slice(0, 500).map(h => ({ date: ymd(h.date), amount: Math.abs(Number(h.amount)) || 0 })),
-      date: ymd(r.date), note: String(r.note || '').slice(0, 200), updatedAt: Number(r.updatedAt) || Date.now()
+      date: ymd(r.date), note: String(r.note || '').slice(0, 200), payBy: String(r.payBy || '').trim().slice(0, 20),
+      updatedAt: Number(r.updatedAt) || Date.now()
     };
   }
 };
@@ -518,6 +519,8 @@ function getTab_(name) {
     sh = ss.insertSheet(c.tab);
     if (isTomb) sh.hideSheet();
   }
+  // 1.19：貸款分頁在「備註」後多了「誰在繳」，舊分頁先插入一欄讓舊資料對齊
+  if (name === 'loans' && sh.getLastColumn() >= 16 && sh.getRange(1, 16).getValue() === '更新時間') sh.insertColumnsBefore(16, 1);
   const width = c.headers.length;
   const cur = sh.getRange(1, 1, 1, width).getValues()[0];
   if (cur.join('|') !== c.headers.join('|')) {
