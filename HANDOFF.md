@@ -1,7 +1,7 @@
 # 交班手冊：語音記事 PWA
 
 這份手冊寫給接手的 AI 開發工具（例如 Antigravity）或工程師，讀完就能安全地修改與發布。
-最後更新：2026-12-06，目前版本 **1.07**。
+最後更新：2026-12-06，目前版本 **1.14**（下一次改前端請升到 **1.15**、`?v=25`、`voice-notes-v25`）。
 
 ---
 
@@ -11,7 +11,7 @@
 
 - **只有一位使用者**（擁有者本人），沒有多人帳號。
 - **免費是最高原則**：只能用 GitHub Pages、Google Apps Script、Google 試算表／日曆／Tasks，以及 Gemini API 免費額度。**不可**加入需要綁信用卡的服務。
-- 介面全部是**繁體中文**，風格是**商務大地色系**（深咖啡 `#2e2621` + 赤陶 `#b5653d`）。
+- 介面全部是**繁體中文**，風格是**雙橘貓樂園・日系暖水彩大地色系**（暖木咖 `#433126` + 暖橘 `#c96f3b` + 暖米紙底 `#faf6f0`＋淡雅貓腳印底紋），以擁有者自家兩隻橘貓（橘白貓＋全橘虎斑）為主角，**圖片保持靜止不做晃動動畫**。
 
 ## 2. 架構一覽
 
@@ -36,32 +36,32 @@ Google Apps Script 網頁應用程式（backend/Code.js）
 |---|---|
 | `docs/index.html` | 所有畫面：首頁、記帳、訂閱、記事（行事曆／待辦）、設定，以及「記一筆」底部面板、SVG 圖示 |
 | `docs/style.css` | 全部樣式。開頭 `:root` 有色彩變數 |
-| `docs/app.js` | 主程式（約 1700 行），用 `/* ===== 區塊名 ===== */` 分段，見下表 |
-| `docs/parser.js` | 本機規則解析 `localParse(text, ctx)`：中文數字、日期、時間、分類關鍵字 |
-| `docs/sw.js` | Service Worker：網路優先，離線用快取 |
-| `docs/manifest.webmanifest`、`docs/icons/` | PWA 設定與圖示 |
+| `docs/app.js` | 主程式（約 2400 行），用 `/* ===== 區塊名 ===== */` 分段，見下表 |
+| `docs/parser.js` | 本機規則解析 `localParse(text, ctx)`：中文數字、日期、時間、分類關鍵字、個人詞典 `learned`、可疑提醒 `suspect` |
+| `docs/sw.js` | Service Worker：網路優先（4 秒逾時），離線用快取 |
+| `docs/manifest.webmanifest`、`docs/icons/` | PWA 設定（含長按捷徑 `shortcuts`）、雙貓圖示（`cat-app-192/512.png`）與暖水彩貓咪插畫（`cat-*.jpg`） |
 | `backend/Code.js` | Apps Script 後端，`doPost` → `route_(action)` |
 | `backend/appsscript.json` | 時區、OAuth 權限、Tasks 進階服務 |
 | `README.md` | 使用說明 + **版本紀錄** |
 
 `docs/app.js` 主要區塊：常數 → 小工具 → 對話框 `ask()` → 分類 → 後端 API `api()` → IndexedDB `DB` → 同步 `syncNow()` → 快取 → 分頁 `showView()` → 錄音／語音 `toggleMic()` → 解析與確認卡片 `submitInput()`、`renderDrafts()` → 直連 Gemini `directParse()` → 首頁 → 待辦 → 行事曆 → 記帳頁 `renderLedger()`、`openSheet()` → 訂閱頁 → 設定頁 → 啟動 `start()`。
 
-後端 actions（`route_`）：`aiConfig, warm, ping, setKey, categories, setCategories, parse, save, sync, expenses, events, todos, completeTodo, deleteTodo, subReminder, deleteEvent`。
+後端 actions（`route_`）：`aiConfig, warm, ping, setKey, categories, setCategories, prefs, setPrefs, parse, save, sync, expenses, events, todos, completeTodo, deleteTodo, updateTodo, subReminder, deleteEvent, updateEvent`。目前既有部署為 `@10`。
 
 ## 4. ⚠️ 必守規則（違反會出事）
 
 1. **每次改前端都要升版本**，四個地方一起改：
-   - `docs/app.js` 開頭的 `APP_VERSION`（每次 +0.01，例如 1.07 → 1.08）
-   - `docs/index.html` 裡所有 `?v=N`（style.css、parser.js、app.js）
-   - `docs/sw.js` 的 `CACHE = 'voice-notes-vN'` 和 `SHELL` 裡的 `?v=N`（N 與 index.html 相同，每次 +1）
+   - `docs/app.js` 開頭的 `APP_VERSION`（每次 +0.01，例如 1.14 → 1.15）
+   - `docs/index.html` 裡所有 `?v=N`（style.css、parser.js、app.js、manifest.webmanifest）
+   - `docs/sw.js` 的 `CACHE = 'voice-notes-vN'` 和 `SHELL` 裡的 `?v=N`（N 與 index.html 相同，每次 +1，下次為 `25`）
    - `README.md` 的「版本紀錄」加一行
    沒同步升版，手機會拿到新 HTML 配舊 CSS／JS（曾發生過）。
 2. **不可使用瀏覽器原生 `confirm()`／`prompt()`／`alert()`**。一律用 `app.js` 的 `ask({ title, message, ok, danger, icon, input })`（回傳 Promise）。
 3. **機密不可進 Git**：通關碼、Gemini 金鑰只存在 Apps Script「指令碼屬性」與使用者手機的 localStorage。`.clasp.json`、`.clasprc.json` 已在 `.gitignore`。不要在程式、README 或 commit 寫入任何金鑰、通關碼或部署網址。
 4. **記帳不可寫進 Google 日曆**，只有行程會。行程寫入使用者的**主日曆**，不要另建日曆。
 5. **免費**：不要加入付費 API；Gemini 只用免費額度（見第 7 節）。
-6. **不要使用卡通角色等有版權的圖像**。
-7. 使用者不需要：每日摘要信、電子發票整合。
+6. **不要使用有版權的卡通角色**：已改用擁有者自家兩隻橘貓（橘白貓＋全橘虎斑）的日系暖水彩插畫。
+7. 使用者不需要：每日摘要信、電子發票整合；**App 鎖定不可放大**，且所有貓咪插畫維持**靜止不加晃動動畫**。
 
 ## 5. 本機開發與測試
 
@@ -109,7 +109,10 @@ clasp deploy -i <既有的部署ID> --description "說明"
 
 - **記帳欄位**：`id, date, kind(支出/收入), amount, category, payment(現金/信用卡/行動支付), note, source, createdAt, updatedAt`
 - **訂閱欄位**：`id, name, amount, cycle(月/年), day, month, category, payment, startDate, active, remindDays, calendarId, updatedAt`
-- 訂閱到扣款日自動產生記帳，ID 固定為 `S-<訂閱ID>-<日期>`（避免重複）；刪除過的扣款靠墓碑（tombstone）不再重生。
+- 訂閱在**當月就會提前計入本月支出與預算**（產生至當月底，ID 固定為 `S-<訂閱ID>-<日期>`；若在扣款日前修改／暫停／刪除會同步更新或移除未到期扣款；刪除過的靠墓碑不再重生）。
+- 試用模式與正式模式的 IndexedDB 已分開儲存（`db_demo` vs `db`），避免試用假資料污染正式試算表。
+- **偏好設定與個人學習**：每月預算與預設付款方式存在後端 `USER_PREFS`（`prefs`/`setPrefs`）；本機自動記憶使用者的分類修正（`vn.learned`，最多 200 筆）；設定頁支援調整記帳分類順序。
+- **AI 呼叫注意**：前後端皆使用 `gemini-2.5-flash`／`gemini-2.5-flash-lite` 與純 JSON 模式（`responseMimeType: 'application/json'`，**不要加複雜 `responseSchema`**，曾觸發 HTTP 400 `Request contains an invalid argument.`）；送出 `thinkingConfig` 遇任何 400 會自動降級重試至無 `thinkingConfig`，並自動切換備用模型。
 - **同步**（`sync` action）：手機送出 outbox（新增／修改／刪除），後端以 `updatedAt` 決定誰新（後寫者勝），回傳 `since` 之後的變更。`since = -1` 代表全量（「從試算表還原」）。
 - 試算表分頁：`記帳`、`訂閱`、`_刪除紀錄`（隱藏）。表頭會自動補欄位。
 - **待辦**存在 Google Tasks，備註裡用 `[time:HH:mm]`、`[cal:<日曆事件ID>]` 標記提醒時間與對應的日曆事件。
@@ -119,17 +122,15 @@ clasp deploy -i <既有的部署ID> --description "說明"
 
 ## 8. 目前狀態與待辦
 
-**1.07 剛上線，以下還沒在使用者手機上實測：**
-- 手機內建語音轉文字（Web Speech API）在 X100 上的表現；Android 可能會有系統提示音，App 無法關閉（使用者已知道）。若使用者在意，可建議改用 Google 鍵盤上的麥克風輸入。
-- `parser.js` 對各種口語說法的命中率。看不懂的片段會出現「交給 AI 判斷／手動記帳／略過」卡片。**最好的改進方向**：收集使用者實際說的句子，補強 `parser.js` 的關鍵字與規則（`CAT_WORDS`、`EVENT_RE`、`TODO_RE` 等）。
-- 直連 Gemini（`directParse`）只用模擬回應測過，沒用真金鑰測。
+**1.14 剛上線（前端 commit `e5ff813`、後端部署 `@10`）：**
+- 剛修復點擊「交給 AI 判斷」出現 `Request contains an invalid argument.`（HTTP 400）的問題，待使用者在手機實測真 Gemini 金鑰直連。
+- 已完成：語音改字與取消、常駐「改字重判／交給 AI 重判」、本機規則多項 Bug 修復與個人分類學習、行程／待辦編輯、記事左右滑切換行事曆與待辦、記帳搜尋／付款小計／可點擊走勢圖／分類排序、鎖定防放大、品牌圖示（LINE Premium、Claude、安麗等）、雙橘貓暖水彩主題（橘貓尖耳、貓掌肉球 `＋` 按鈕、融底靜態貓圖）。
 
-**已知的小限制：**
-- 「三點開會」沒說上下午時，1～6 點當成下午。
-- 「週五」對行程指下一個週五；對記帳指已過去的週五。
-- 店名含數字（如「五十嵐」）只在後面另有金額時才正確。
+**待補齊的貓咪暖水彩插畫（風格 B：日系暖水彩手繪風，半身大特寫構圖）：**
+- 錄音「專心聽你說…」換成「**小偷橘貓湊耳朵偷聽**」（並預先載入避免初次空白）。
+- 補齊其餘 8 個消費分類的**半身大特寫水彩貓圖**：餐飲、交通、購物、居家、醫療、薪水、獎金、其他（目前已有 `cat-amway.jpg` 安麗與 `cat-play.jpg` 娛樂）。
 
-**之後的計畫（使用者說第二階段）：** LINE 機器人，共用同一個 Apps Script 後端。
+**之後的計畫（使用者說第二階段）：** LINE 機器人，共用同一個 Apps Script 後端；或視需要評估 Android 原生小工具／原子元件外殼。
 
 ## 9. 和使用者溝通
 
