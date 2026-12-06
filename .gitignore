@@ -1,0 +1,5 @@
+.clasp.json
+backend/.clasp.json
+.clasprc.json
+node_modules/
+.claude/settings.local.json

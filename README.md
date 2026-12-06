@@ -1,0 +1,64 @@
+# 語音記事
+
+用說的記帳、排行程。說一句話，AI 自動判斷是「記帳」還是「行程」，確認後寫進 Google 試算表和 Google 日曆。
+
+- 前端：PWA 網頁（`docs/`），放在 GitHub Pages，可以加到手機主畫面
+- 後端：Google Apps Script（`backend/`），負責呼叫 Gemini、寫入試算表和日曆
+- 費用：全部使用免費方案
+
+## 使用範例
+
+| 說的話 | 結果 |
+|---|---|
+| 午餐牛肉麵 150 | 記帳：支出 150｜餐飲｜現金 |
+| 昨天加油刷卡 1200 | 記帳：支出 1200｜交通｜信用卡｜昨天的日期 |
+| 下週三下午兩點跟王經理開會 | 行程：下週三 14:00–15:00 |
+| 薪水入帳 52000，提醒我週五繳電費 | 一筆收入 + 一個整天行程 |
+
+## 第一次設定
+
+### 1. 申請 Gemini API 金鑰（免費）
+
+1. 到 [Google AI Studio](https://aistudio.google.com/apikey) 建立 API 金鑰
+2. **不要綁定帳單**，這樣就不會產生任何費用；超過免費額度只會暫時無法使用
+
+> 免費版送出的內容可能被 Google 用來改善產品，請不要口述卡號、密碼等敏感資料。
+
+### 2. 授權 Apps Script 後端
+
+1. 打開 Apps Script 專案（網址見下方「部署資訊」），或到 [script.google.com](https://script.google.com) 找「語音記事」
+2. 上方函式選單選 `setup`，按「執行」
+3. 依照畫面授權（會要求試算表、日曆、外部連線權限）。出現「Google 尚未驗證這個應用程式」時，按「進階」→「前往（不安全）」，這是你自己的程式
+4. 下方「執行記錄」會顯示 **通關碼** 和記帳試算表的連結
+
+### 3. 設定 App
+
+1. 手機用 Chrome 打開 App 網址
+2. 到「⚙️ 設定」填入後端網址和通關碼，按「儲存並測試連線」
+3. 在「Gemini 金鑰」貼上金鑰，按「送出金鑰」
+4. Chrome 選單 →「加到主畫面」，之後就像一般 App 一樣使用
+
+## 自行部署
+
+```bash
+cd backend
+clasp push           # 上傳程式
+clasp deploy -i <部署ID>   # 更新現有的 Web App 部署（網址不變）
+```
+
+## 安全設計
+
+- GitHub 上沒有任何金鑰。Gemini 金鑰、通關碼都存在 Apps Script 的「指令碼屬性」
+- 沒有通關碼無法讀寫你的資料
+- App 只能刪除自己建立的行程（備註含「🎤 語音記事建立」），不會動到你原本的行程
+
+## 檔案結構
+
+```
+backend/
+  Code.js          Apps Script 後端
+  appsscript.json  權限與 Web App 設定
+docs/              PWA 前端（GitHub Pages）
+  index.html  style.css  app.js
+  manifest.webmanifest  sw.js  icons/
+```
