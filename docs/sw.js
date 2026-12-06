@@ -1,7 +1,7 @@
 // 離線快取：一律先向伺服器拿最新版（略過瀏覽器快取），沒網路時才用離線快取
 // 每次更新前端時，請同步調整這裡的版本號和 index.html 裡的 ?v=
-const CACHE = 'voice-notes-v6';
-const SHELL = ['./', 'index.html', 'style.css?v=6', 'app.js?v=6', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = 'voice-notes-v7';
+const SHELL = ['./', 'index.html', 'style.css?v=7', 'app.js?v=7', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE)

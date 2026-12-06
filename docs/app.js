@@ -61,6 +61,14 @@ async function api(action, payload) {
   return out.data;
 }
 
+/* 預先喚醒後端：Apps Script 閒置後第一次呼叫較慢，先送一個輕量請求 */
+let lastWarm = 0;
+function warmBackend() {
+  if (isDemo() || Date.now() - lastWarm < 4 * 60 * 1000) return;
+  lastWarm = Date.now();
+  api('warm').catch(() => { lastWarm = 0; });
+}
+
 /* ---------- 試用模式（沒有後端時，資料存在手機） ---------- */
 function demoApi(action, p) {
   const exps = LS.get('demo.expenses', []);
@@ -143,6 +151,7 @@ function setListening(on, hint) {
 function startMic() {
   if (!SR) { toast('這個瀏覽器不支援語音辨識，請用 Chrome，或直接打字'); return; }
   if (listening) { rec.stop(); return; }
+  warmBackend();
   rec = new SR();
   rec.lang = 'zh-TW';
   rec.interimResults = true;
@@ -174,14 +183,18 @@ function startMic() {
 /* ---------- 解析與確認卡片 ---------- */
 let drafts = [];
 let heardText = '';
+let heardMeta = '';
 
 async function submitText(text) {
   text = (text || '').trim();
   if (!text) { toast('請先說話或輸入文字'); return; }
   $('#sendBtn').disabled = true;
-  $('#micHint').textContent = '解析中…';
+  $('#micHint').textContent = 'AI 解析中…';
+  const t0 = performance.now();
   try {
     const res = await api('parse', { text: text });
+    const sec = ms => (ms / 1000).toFixed(1) + ' 秒';
+    heardMeta = '總共 ' + sec(performance.now() - t0) + (res.aiMs != null ? '｜AI ' + sec(res.aiMs) : '');
     if (!res.items.length) { toast(res.message || '聽不太懂，可以換個說法嗎？', 3500); return; }
     heardText = text;
     drafts = res.items;
@@ -229,7 +242,7 @@ function renderDrafts() {
   const box = $('#drafts');
   if (!drafts.length) { box.innerHTML = ''; return; }
   box.innerHTML =
-    (heardText ? '<p class="heard">聽到：「' + esc(heardText) + '」</p>' : '') +
+    (heardText ? '<p class="heard">聽到：「' + esc(heardText) + '」' + (heardMeta ? '<span class="meta">' + esc(heardMeta) + '</span>' : '') + '</p>' : '') +
     drafts.map((it, i) => '<div class="card">' +
       '<div class="card-title"><span class="kind">' + (it.type === 'expense' ? icon('wallet') + '記帳' : icon('cal') + '行程') + '</span>' +
       '<span><button class="btn small" data-switch="' + i + '">改成' + (it.type === 'expense' ? '行程' : '記帳') + '</button> ' +
@@ -570,6 +583,8 @@ document.querySelectorAll('.tabbar button').forEach(b => b.addEventListener('cli
 document.querySelectorAll('[data-goto]').forEach(b => b.addEventListener('click', () => showView(b.dataset.goto)));
 $('#micBtn').addEventListener('click', startMic);
 $('#sendBtn').addEventListener('click', () => submitText($('#textInput').value));
+$('#textInput').addEventListener('focus', warmBackend);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) warmBackend(); });
 window.addEventListener('online', flushPending);
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {

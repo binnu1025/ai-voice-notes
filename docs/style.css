@@ -130,6 +130,7 @@ label input, label select { margin-top: 6px; font-weight: 400; }
 .check input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
 .actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 10px; }
 .heard { font-size: 13px; color: var(--muted); margin: 16px 2px 0; }
+.heard .meta { float: right; font-size: 12px; color: #b1a69b; }
 
 /* 列表 */
 .list { list-style: none; padding: 0; margin: 0; }

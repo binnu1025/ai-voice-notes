@@ -64,6 +64,7 @@ function doPost(e) {
 
 function route_(action, b) {
   switch (action) {
+    case 'warm': return { warm: true }; // 只用來預先喚醒後端，不做任何事
     case 'ping': return { hasKey: !!PROPS.getProperty('GEMINI_API_KEY'), calendar: CalendarApp.getDefaultCalendar().getName(), sheetUrl: getSheet_().getParent().getUrl() };
     case 'setKey': return setKey_(b.key, b.model);
     case 'parse': return parseText_(b.text);
@@ -90,7 +91,7 @@ function withLock_(fn) {
 function setKey_(key, model) {
   if (key) PROPS.setProperty('GEMINI_API_KEY', String(key).trim());
   if (model) PROPS.setProperty('GEMINI_MODEL', String(model).trim());
-  return { hasKey: !!PROPS.getProperty('GEMINI_API_KEY') };
+  return { hasKey: !!PROPS.getProperty('GEMINI_API_KEY'), model: PROPS.getProperty('GEMINI_MODEL') || DEFAULT_MODEL };
 }
 
 /* ========== Gemini 解析 ========== */
@@ -130,16 +131,27 @@ function parseText_(text) {
   ].join('\n');
 
   const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
-  const res = UrlFetchApp.fetch(url, {
-    method: 'post',
-    contentType: 'application/json',
-    headers: { 'x-goog-api-key': key },
-    payload: JSON.stringify({
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: { responseMimeType: 'application/json', temperature: 0.1 }
-    }),
-    muteHttpExceptions: true
-  });
+  const call = noThinking => {
+    const gen = { responseMimeType: 'application/json', temperature: 0.1 };
+    if (noThinking) gen.thinkingConfig = { thinkingBudget: 0 }; // 這個工作不需要「思考」，關掉會快很多
+    return UrlFetchApp.fetch(url, {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { 'x-goog-api-key': key },
+      payload: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: gen }),
+      muteHttpExceptions: true
+    });
+  };
+
+  // 有些模型不接受關閉思考的設定：失敗一次就記住，之後不再嘗試
+  const skipKey = 'NO_THINK_CFG_' + model;
+  const t0 = Date.now();
+  let res = call(PROPS.getProperty(skipKey) !== '1');
+  if (res.getResponseCode() === 400 && PROPS.getProperty(skipKey) !== '1' && /thinking/i.test(res.getContentText())) {
+    PROPS.setProperty(skipKey, '1');
+    res = call(false);
+  }
+  const aiMs = Date.now() - t0;
 
   const code = res.getResponseCode();
   if (code === 429) throw new Error('Gemini 免費額度暫時用完，請過一分鐘再試');
@@ -154,7 +166,7 @@ function parseText_(text) {
   try { parsed = JSON.parse(raw); } catch (e) { throw new Error('Gemini 回傳格式無法解讀，請再說一次'); }
 
   const items = (Array.isArray(parsed) ? parsed : (parsed.items || [])).map(normalizeItem_).filter(Boolean);
-  return { text: text, items: items, message: items.length ? '' : (parsed.message || '聽不太懂，可以換個說法嗎？') };
+  return { text: text, items: items, aiMs: aiMs, model: model, message: items.length ? '' : (parsed.message || '聽不太懂，可以換個說法嗎？') };
 }
 
 function shortErr_(res) {
