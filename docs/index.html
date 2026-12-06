@@ -8,7 +8,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=16">
+  <link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -57,7 +57,7 @@
     <!-- 首頁 -->
     <section id="view-home" class="view active">
       <div id="demoNotice" class="notice" hidden>
-        <div><b>尚未連線 Google</b><span>目前是試用模式：記帳只存在這支手機，行程和待辦也不會同步到 Google，語音輸入需要連線後才能使用。</span></div>
+        <div><b>尚未連線 Google</b><span>目前是試用模式：記帳只存在這支手機，行程和待辦也不會同步到 Google。</span></div>
         <button class="btn small" data-goto="settings">前往設定</button>
       </div>
 
@@ -212,8 +212,8 @@
       </div>
 
       <div class="panel">
-        <h2>辨識模式</h2>
-        <p class="hint">快速：輕量模型，較快、每天免費次數多（約數百次）。精準：較準但每天免費只有約 20 次。任一個額度用完會自動換另一個。</p>
+        <h2>AI 模式（看不懂時才用）</h2>
+        <p class="hint">平常說的話都由手機直接判斷，不用 AI。只有看不懂、你按「交給 AI 判斷」時才會用到。快速：每天免費約數百次；精準：較準但每天約 20 次。</p>
         <div class="choice two" id="speedChoice">
           <button data-speed="fast">快速</button>
           <button data-speed="accurate">精準</button>
@@ -305,6 +305,7 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script src="app.js?v=16"></script>
+  <script src="parser.js?v=17"></script>
+  <script src="app.js?v=17"></script>
 </body>
 </html>

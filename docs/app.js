@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.06';
+const APP_VERSION = '1.07';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -459,6 +459,44 @@ function setMic(state, hint) {
   $('#micHint').textContent = hint || { rec: '錄音中…說完會自動結束，也可以再點一下', busy: 'AI 辨識中…', idle: '點麥克風開始說話，說完會自動結束' }[state];
 }
 
+/* ---------- 手機內建語音轉文字（不經過 AI） ---------- */
+let sr = null;
+function toggleMic() {
+  if (busy) return;
+  if (sr) { sr.stop(); return; }
+  if (rec) { stopRecording(); return; }
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRec) { // 不支援內建辨識的瀏覽器：改用錄音交給 AI
+    if (isDemo()) { toast('這個瀏覽器不支援語音轉文字，請用鍵盤上的麥克風或直接打字', 4000); return; }
+    toggleRecording(); return;
+  }
+  const r = new SpeechRec();
+  r.lang = 'zh-TW'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
+  let text = '', err = '';
+  r.onstart = () => { feedback('start'); setMic('rec', '請說…說完會自動結束'); };
+  r.onresult = e => {
+    let fin = '', mid = '';
+    for (let i = 0; i < e.results.length; i++) (e.results[i].isFinal ? (fin += e.results[i][0].transcript) : (mid += e.results[i][0].transcript));
+    text = (fin + mid).trim();
+    $('#textInput').value = text;
+    $('#micHint').textContent = '聽到：' + text;
+  };
+  r.onerror = e => {
+    err = { 'not-allowed': '請允許麥克風權限後再試一次', 'service-not-allowed': '請允許麥克風權限後再試一次', 'no-speech': '沒有聽到聲音，再試一次',
+      network: '語音轉文字需要網路，請改用打字', 'audio-capture': '無法開啟麥克風', aborted: '' }[e.error];
+    if (err == null) err = '語音辨識失敗（' + e.error + '）';
+  };
+  r.onend = () => {
+    sr = null;
+    feedback('stop');
+    setMic('idle', err || undefined);
+    if (!err && text) submitInput({ text: text });
+    else if (!err) setMic('idle', '沒有聽到聲音，再試一次');
+  };
+  sr = r;
+  try { r.start(); } catch (e) { sr = null; setMic('idle', '無法啟動語音辨識'); }
+}
+
 async function toggleRecording() {
   if (busy) return;
   if (rec) { stopRecording(); return; }
@@ -744,9 +782,24 @@ async function parseInput(payload) {
 
 let heardText = '', heardMeta = '';
 
-async function submitInput(payload) {
+let unknownParts = [];
+const parseCtx = () => ({ now: new Date(), cats: { expense: catsFor('支出'), income: catsFor('收入') }, payments: PAYMENTS });
+
+async function submitInput(payload, opts) {
+  opts = opts || {};
   if (busy) return;
   if (payload.text != null && !payload.text.trim()) { toast('請先說話或輸入文字'); return; }
+  // 文字一律先用本機規則判斷：瞬間完成、不花 AI 次數；看不懂的部分再讓使用者決定要不要交給 AI
+  if (payload.text != null && !opts.ai) {
+    const text = payload.text.trim();
+    const r = localParse(text, parseCtx());
+    heardText = text; heardMeta = '';
+    drafts = r.items; unknownParts = r.unknown;
+    $('#textInput').value = '';
+    renderDrafts();
+    setMic('idle');
+    return;
+  }
   busy = true;
   $('#sendBtn').disabled = true;
   setMic('busy');
@@ -760,8 +813,9 @@ async function submitInput(payload) {
     heardMeta = '共 ' + sec(total) + (res.aiMs != null ? (res.direct ? '（直連 AI）' : '（AI ' + sec(res.aiMs) + '、網路與伺服器 ' + sec(total - res.aiMs) + '）') : '') +
       (res.model ? '｜' + (/lite/.test(res.model) ? '快速' : '精準') + (res.fellBack ? '（原本的模型額度用完，已自動換另一個）' : '') : '');
     if (!res.items.length) { toast(res.message || '聽不太懂，可以換個說法嗎？', 3500); setMic('idle'); return; }
-    heardText = res.text || payload.text || '';
-    drafts = res.items;
+    if (!opts.keep) heardText = res.text || payload.text || '';
+    drafts = (opts.keep ? drafts : []).concat(res.items);
+    unknownParts = [];
     $('#textInput').value = '';
     renderDrafts();
     setMic('idle');
@@ -832,9 +886,16 @@ const FIELDS = { expense: expenseFields, event: eventFields, todo: todoFields, s
 
 function renderDrafts() {
   const box = $('#drafts');
-  if (!drafts.length) { box.innerHTML = ''; return; }
+  if (!drafts.length && !unknownParts.length) { box.innerHTML = ''; return; }
+  const unknown = unknownParts.length ? '<div class="card unknown-card">' +
+    '<div class="card-title"><span class="kind">' + icon('info') + (drafts.length ? '有一段看不懂' : '看不懂這句') + '</span></div>' +
+    '<p class="unknown-text">「' + esc(unknownParts.join('，')) + '」</p>' +
+    '<p class="hint">可以換個說法再說一次，例如「午餐 150」「明天下午三點開會」「提醒我繳電費」。</p>' +
+    '<div class="btn-row">' + (isDemo() ? '' : '<button class="btn" id="askAi">' + icon('cloud') + '交給 AI 判斷</button>') +
+    '<button class="btn" id="manualFromUnknown">' + icon('plus') + '手動記帳</button>' +
+    '<button class="btn" id="dropUnknown">略過</button></div></div>' : '';
   box.innerHTML =
-    (heardText ? '<p class="heard">聽到：「' + esc(heardText) + '」' + (heardMeta ? '<span class="meta">' + esc(heardMeta) + '</span>' : '') + '</p>' : '') +
+    (heardText ? '<p class="heard">' + (heardMeta ? '' : '你說：') + '「' + esc(heardText) + '」' + (heardMeta ? '<span class="meta">' + esc(heardMeta) + '</span>' : '') + '</p>' : '') +
     drafts.map((it, i) => '<div class="card">' +
       '<div class="card-title"><span class="kind">' + icon(KIND_LABEL[it.type][0]) + KIND_LABEL[it.type][1] + '</span>' +
       '<span><select class="type-switch" data-switch="' + i + '" aria-label="改成其他類型">' +
@@ -842,8 +903,9 @@ function renderDrafts() {
       '<button class="btn small danger" data-drop="' + i + '">移除</button></span></div>' +
       FIELDS[it.type](it, 'd' + i) +
       '</div>').join('') +
-    '<div class="actions"><button class="btn" id="cancelDrafts">取消</button>' +
-    '<button class="btn primary" id="saveDrafts">確認儲存' + (drafts.length > 1 ? '（' + drafts.length + ' 筆）' : '') + '</button></div>';
+    unknown +
+    (drafts.length ? '<div class="actions"><button class="btn" id="cancelDrafts">取消</button>' +
+    '<button class="btn primary" id="saveDrafts">確認儲存' + (drafts.length > 1 ? '（' + drafts.length + ' 筆）' : '') + '</button></div>' : '');
 }
 
 function readField(el) {
@@ -893,8 +955,12 @@ $('#drafts').addEventListener('input', e => {
 });
 $('#drafts').addEventListener('click', e => {
   const t = e.target;
-  if (t.dataset.drop != null) { drafts.splice(Number(t.dataset.drop), 1); if (!drafts.length) heardText = ''; renderDrafts(); }
-  if (t.id === 'cancelDrafts') { drafts = []; heardText = ''; renderDrafts(); }
+  if (t.dataset.drop != null) { drafts.splice(Number(t.dataset.drop), 1); if (!drafts.length && !unknownParts.length) heardText = ''; renderDrafts(); }
+  if (t.id === 'cancelDrafts') { drafts = []; unknownParts = []; heardText = ''; renderDrafts(); }
+  const b = t.closest('button');
+  if (b && b.id === 'askAi') submitInput({ text: unknownParts.join('，') }, { ai: true, keep: true });
+  if (b && b.id === 'dropUnknown') { unknownParts = []; if (!drafts.length) heardText = ''; renderDrafts(); }
+  if (b && b.id === 'manualFromUnknown') { const note = unknownParts.join('，'); unknownParts = []; if (!drafts.length) heardText = ''; renderDrafts(); openSheet(null); $('#sheetNote').value = note; }
   if (t.id === 'saveDrafts') saveDrafts();
 });
 
@@ -1634,7 +1700,7 @@ function loadOnline() {
 
 document.querySelectorAll('.tabbar button').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
 document.querySelectorAll('[data-goto]').forEach(b => b.addEventListener('click', () => showView(b.dataset.goto)));
-$('#micBtn').addEventListener('click', toggleRecording);
+$('#micBtn').addEventListener('click', toggleMic);
 $('#sendBtn').addEventListener('click', () => submitInput({ text: $('#textInput').value.trim() }));
 $('#textInput').addEventListener('focus', warmBackend);
 window.addEventListener('online', () => { syncNow(); flushPending(); });

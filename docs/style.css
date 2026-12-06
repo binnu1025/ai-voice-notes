@@ -433,3 +433,12 @@ body.sheet-open { overflow: hidden; }
 .dialog-actions .btn:focus { outline: none; }
 .dialog-actions .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .choice.two { grid-template-columns: 1fr 1fr; }
+
+/* ===== 看不懂的片段 ===== */
+.unknown-card { box-shadow: inset 3px 0 0 var(--accent), var(--shadow); }
+.unknown-card .kind svg { color: var(--accent); }
+.unknown-text { font-size: 16px; font-weight: 600; color: var(--ink); margin: 8px 0 4px; }
+.unknown-card .hint { font-size: 12.5px; margin: 0 0 4px; }
+.unknown-card .btn-row { flex-wrap: wrap; }
+.unknown-card .btn-row .btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; font-size: 13.5px; padding: 9px 6px; }
+.unknown-card .btn-row svg { width: 16px; height: 16px; }
