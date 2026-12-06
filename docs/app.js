@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.02';
+const APP_VERSION = '1.03';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -46,6 +46,45 @@ function toast(msg, ms) {
   t.textContent = msg; t.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.hidden = true; }, ms || 2600);
+}
+
+/* ================= 對話框（取代系統的 confirm / prompt） ================= */
+/**
+ * ask({ title, message, ok, cancel, danger, icon, input: { value, placeholder, prefix, suffix, hint } })
+ * 確認框回傳 true/false；有 input 時回傳輸入文字，取消回傳 null
+ */
+function ask(o) {
+  return new Promise(resolve => {
+    const wrap = document.createElement('div');
+    wrap.className = 'dialog';
+    const tone = o.danger ? 'danger' : 'accent';
+    wrap.innerHTML = '<div class="dialog-card" role="alertdialog" aria-modal="true">' +
+      '<span class="dialog-ico ' + tone + '">' + icon(o.icon || (o.danger ? 'trash' : o.input ? 'wallet' : 'info')) + '</span>' +
+      '<h3>' + esc(o.title) + '</h3>' +
+      (o.message ? '<p>' + esc(o.message).replace(/\n/g, '<br>') + '</p>' : '') +
+      (o.input ? '<div class="dialog-input">' + (o.input.prefix ? '<span>' + esc(o.input.prefix) + '</span>' : '') +
+        '<input inputmode="' + (o.input.numeric ? 'numeric' : 'text') + '" value="' + esc(o.input.value == null ? '' : o.input.value) + '" placeholder="' + esc(o.input.placeholder || '') + '">' +
+        (o.input.suffix ? '<span>' + esc(o.input.suffix) + '</span>' : '') + '</div>' +
+        (o.input.hint ? '<div class="dialog-hint">' + esc(o.input.hint) + '</div>' : '') : '') +
+      '<div class="dialog-actions"><button class="btn" data-r="0">' + esc(o.cancel || '取消') + '</button>' +
+      '<button class="btn ' + (o.danger ? 'danger-fill' : 'primary') + '" data-r="1">' + esc(o.ok || '確定') + '</button></div></div>';
+    document.body.appendChild(wrap);
+    const inp = wrap.querySelector('input');
+    const done = r => {
+      wrap.classList.add('closing');
+      document.removeEventListener('keydown', onKey);
+      setTimeout(() => wrap.remove(), 150);
+      resolve(o.input ? (r ? inp.value : null) : r);
+    };
+    const onKey = e => { if (e.key === 'Escape') done(false); if (e.key === 'Enter' && inp) done(true); };
+    document.addEventListener('keydown', onKey);
+    wrap.addEventListener('click', e => {
+      if (e.target === wrap) return done(false);
+      const b = e.target.closest('[data-r]');
+      if (b) done(b.dataset.r === '1');
+    });
+    setTimeout(() => (inp ? (inp.focus(), inp.select()) : wrap.querySelector('[data-r="1"]').focus()), 60);
+  });
 }
 
 /* ================= 分類 ================= */
@@ -728,7 +767,7 @@ function renderEventList(ul, evs, emptyText) {
 document.addEventListener('click', async e => {
   const id = e.target.dataset && e.target.dataset.delEv;
   if (!id) return;
-  if (!confirm('確定要從 Google 日曆刪除這個行程？')) return;
+  if (!await ask({ title: '刪除行程', message: '會從你的 Google 日曆刪除這個行程。', ok: '刪除', danger: true })) return;
   try { await api('deleteEvent', { id: id }); toast('已刪除'); dataCache = {}; LS.set('cache', {}); loadOnline(); } catch (err) { toast(err.message, 4000); }
 });
 
@@ -789,7 +828,7 @@ document.addEventListener('click', async e => {
   const id = (done || del).dataset[done ? 'todoDone' : 'todoDel'];
   const item = todoData.find(x => x.id === id);
   if (!item) return;
-  if (del && !confirm('刪除待辦「' + item.title + '」？')) return;
+  if (del && !await ask({ title: '刪除待辦', message: '「' + item.title + '」會從 Google Tasks 刪除。', ok: '刪除', danger: true })) return;
   const backup = todoData.slice();
   if (done) { item.done = !item.done; item.completedAt = item.done ? new Date().toISOString() : ''; if (item.done && navigator.vibrate && LS.get('feedback', 'vibrate') === 'vibrate') navigator.vibrate(15); }
   else todoData = todoData.filter(x => x.id !== id);
@@ -1093,9 +1132,10 @@ document.querySelectorAll('#periodTabs button').forEach(b => b.addEventListener(
 document.querySelectorAll('#ledgerTabs button').forEach(b => b.addEventListener('click', () => {
   ledgerTab = b.dataset.ltab; renderLedger();
 }));
-$('#budgetRing').addEventListener('click', () => {
+$('#budgetRing').addEventListener('click', async () => {
   const cur = Number(LS.get('budget', 0)) || 0;
-  const v = prompt('每月預算（元）。填 0 表示不設定預算', cur || '');
+  const v = await ask({ title: '每月預算', message: '設定後，記帳頁會顯示用掉幾 %、還剩多少、每天可以花多少。', icon: 'wallet', ok: '儲存',
+    input: { value: cur || '', placeholder: '例如 20000', prefix: '$', numeric: true, hint: '留空或填 0 表示不設定預算' } });
   if (v == null) return;
   const n = Math.max(0, Math.round(Number(String(v).replace(/[^\d.]/g, '')) || 0));
   LS.set('budget', n);
@@ -1144,8 +1184,10 @@ $('#sheetSave').addEventListener('click', () => {
   const wasEdit = !!sheet.id;
   closeSheet(); changed(); renderLocal(); toast(wasEdit ? '已更新' : '已記一筆 ' + money(amount));
 });
-$('#sheetDelete').addEventListener('click', () => {
-  if (!sheet || !sheet.id || !confirm('確定刪除這筆記帳？')) return;
+$('#sheetDelete').addEventListener('click', async () => {
+  if (!sheet || !sheet.id) return;
+  if (!await ask({ title: '刪除這筆記帳', message: '刪除後會一併從雲端備份移除。', ok: '刪除', danger: true })) return;
+  if (!sheet) return;
   deleteExpense(sheet.id);
   closeSheet(); changed(); renderLocal(); toast('已刪除');
 });
@@ -1222,7 +1264,7 @@ $('#view-subs').addEventListener('click', async e => {
   }
   if (t.dataset.subDel != null) {
     const s = DB.subs.find(x => x.id === subEditing);
-    if (!confirm('刪除訂閱「' + s.name + '」？已經記好的扣款紀錄會保留。')) return;
+    if (!await ask({ title: '刪除訂閱', message: '「' + s.name + '」之後不會再自動記帳。\n已經記好的扣款紀錄會保留。', ok: '刪除', danger: true })) return;
     await deleteSub(subEditing);
     subEditing = null; renderSubs(); toast('已刪除');
   }
@@ -1295,7 +1337,7 @@ $('#syncNowBtn').addEventListener('click', async () => {
 });
 $('#restoreBtn').addEventListener('click', async () => {
   if (isDemo()) { toast('請先完成連線設定'); return; }
-  if (!confirm('從 Google 試算表把所有記帳和訂閱下載回這支手機？\n手機上還沒備份的資料會先上傳，不會遺失。')) return;
+  if (!await ask({ title: '從雲端還原', message: '從 Google 試算表把所有記帳和訂閱下載回這支手機。\n手機上還沒備份的資料會先上傳，不會遺失。', ok: '開始還原', icon: 'cloud' })) return;
   if (await syncNow({ full: true, loud: true })) toast('✅ 還原完成，共 ' + DB.expenses.length + ' 筆記帳、' + DB.subs.length + ' 項訂閱', 3500);
 });
 
@@ -1305,9 +1347,9 @@ document.querySelectorAll('[data-fb]').forEach(b => b.addEventListener('click', 
   feedback('start'); // 試聽／試震
 }));
 
-$('#clearPending').addEventListener('click', () => {
+$('#clearPending').addEventListener('click', async () => {
   if (!LS.get('pending', []).length) { toast('沒有暫存資料'); return; }
-  if (!confirm('確定清除尚未送出的行程／待辦？清除後無法復原。')) return;
+  if (!await ask({ title: '清除暫存', message: '尚未送出的行程／待辦會被清除，無法復原。', ok: '清除', danger: true })) return;
   LS.set('pending', []); updateBadge(); toast('已清除');
 });
 
@@ -1339,7 +1381,7 @@ $('#view-settings').addEventListener('click', async e => {
     const name = del.dataset.delCat;
     const kind = categories.expense.indexOf(name) >= 0 ? 'expense' : 'income';
     if (categories[kind].length <= 1) { toast('每種至少要保留一個分類'); return; }
-    if (!confirm('刪除分類「' + name + '」？已經記好的帳不受影響。')) return;
+    if (!await ask({ title: '刪除分類', message: '「' + name + '」會從分類清單移除，已經記好的帳不受影響。', ok: '刪除', danger: true })) return;
     const next = { expense: categories.expense.slice(), income: categories.income.slice() };
     next[kind] = next[kind].filter(c => c !== name);
     if (await saveCategories(next)) toast('已刪除「' + name + '」');
