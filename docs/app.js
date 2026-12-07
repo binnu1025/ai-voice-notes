@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.24';
+const APP_VERSION = '1.25';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -21,7 +21,7 @@ const icon = id => '<svg><use href="#i-' + id + '"/></svg>';
 
 /* ================= 暖水彩雙貓情境夥伴（靜態融底） ================= */
 const CAT_MOODS = {
-  listen: 'icons/cat-listen.jpg?v=34',
+  listen: 'icons/cat-listen.jpg?v=35',
   think: 'icons/cat-think.jpg?v=23',
   sweat: 'icons/cat-sweat.jpg?v=23',
   sleep: 'icons/cat-sleep.jpg?v=23',
@@ -593,7 +593,7 @@ function setMic(state, hint) {
   const mm = $('#micMascot');
   if (mm) {
     mm.hidden = state !== 'rec';
-    if (state === 'rec' && !mm.innerHTML) mm.innerHTML = mascotSvg('listen') + '<span>小偷貓豎起耳朵偷聽中…</span>';
+    if (state === 'rec' && !mm.innerHTML) mm.innerHTML = mascotSvg('listen') + '<span>韓籍豎起耳朵中…</span>';
   }
   $('#micHint').textContent = hint || { rec: '錄音中…說完會自動結束，也可以再點一下', busy: 'AI 辨識中…', idle: '點麥克風開始說話，說完會自動結束' }[state];
 }
