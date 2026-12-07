@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.23';
+const APP_VERSION = '1.24';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -21,7 +21,7 @@ const icon = id => '<svg><use href="#i-' + id + '"/></svg>';
 
 /* ================= 暖水彩雙貓情境夥伴（靜態融底） ================= */
 const CAT_MOODS = {
-  listen: 'icons/cat-listen.jpg?v=23',
+  listen: 'icons/cat-listen.jpg?v=34',
   think: 'icons/cat-think.jpg?v=23',
   sweat: 'icons/cat-sweat.jpg?v=23',
   sleep: 'icons/cat-sleep.jpg?v=23',
@@ -593,7 +593,7 @@ function setMic(state, hint) {
   const mm = $('#micMascot');
   if (mm) {
     mm.hidden = state !== 'rec';
-    if (state === 'rec' && !mm.innerHTML) mm.innerHTML = mascotSvg('listen') + '<span>專心聽你說…</span>';
+    if (state === 'rec' && !mm.innerHTML) mm.innerHTML = mascotSvg('listen') + '<span>小偷貓豎起耳朵偷聽中…</span>';
   }
   $('#micHint').textContent = hint || { rec: '錄音中…說完會自動結束，也可以再點一下', busy: 'AI 辨識中…', idle: '點麥克風開始說話，說完會自動結束' }[state];
 }
@@ -1766,8 +1766,16 @@ const CAT_ICONS = [
   [/教育|書|學|課/, 'book'], [/電信|手機|網路|電話/, 'phone'], [/訂閱|會員/, 'repeat'], [/其他/, 'dots']
 ];
 const CAT_PHOTO_ICONS = [
-  [/安麗|amway/i, 'icons/cat-amway.jpg?v=23'],
-  [/娛樂|遊戲|電影|旅|休閒/, 'icons/cat-play.jpg?v=23']
+  [/安麗|amway/i, 'icons/cat-amway.jpg?v=34'],
+  [/餐|食|吃|飯|麵|咖啡|飲料|茶|點心|零嘴/, 'icons/cat-food.jpg?v=34'],
+  [/交通|車|油|捷運|高鐵|停車|機票/, 'icons/cat-transport.jpg?v=34'],
+  [/購物|買|衣|服飾|日用/, 'icons/cat-shop.jpg?v=34'],
+  [/娛樂|遊戲|電影|旅|休閒/, 'icons/cat-play.jpg?v=34'],
+  [/居家|房|租|水電|家/, 'icons/cat-home.jpg?v=34'],
+  [/醫|藥|健康|保險/, 'icons/cat-med.jpg?v=34'],
+  [/薪|工作|兼職/, 'icons/cat-salary.jpg?v=34'],
+  [/獎|紅包|禮/, 'icons/cat-bonus.jpg?v=34'],
+  [/其他/, 'icons/cat-other.jpg?v=34']
 ];
 function catPhoto(text) {
   const hit = CAT_PHOTO_ICONS.find(([re]) => re.test(String(text || '')));
@@ -1798,7 +1806,7 @@ const BRAND_ICONS = [
   [/kkbox/i, 'b-kkbox', '#00aed8']
 ];
 function brandIco(name, fallbackCat) {
-  if (/安麗|amway/i.test(String(name || ''))) return '<span class="ico cat-photo-ico"><img class="ico-photo" src="icons/cat-amway.jpg?v=23" alt=""></span>';
+  if (/安麗|amway/i.test(String(name || ''))) return '<span class="ico cat-photo-ico"><img class="ico-photo" src="icons/cat-amway.jpg?v=34" alt=""></span>';
   const hit = BRAND_ICONS.find(([re]) => re.test(String(name || '')));
   if (hit) return '<span class="ico brand-ico" style="background:' + hit[2] + '">' + icon(hit[1]) + '</span>';
   return catIco(fallbackCat);
