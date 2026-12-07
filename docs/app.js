@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.25';
+const APP_VERSION = '1.26';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -539,18 +539,19 @@ const loadErr = e => e instanceof NetworkError ? '離線中，無法讀取'
 
 /* ================= 分頁 ================= */
 let currentView = 'home';
-const TITLES = { home: '語音記事', ledger: '收支總覽', subs: '固定支出／訂閱', loans: '貸款與借出', notes: '記事', settings: '設定' };
+const TITLES = { home: '語音記事', ledger: '收支總覽', subs: '固定支出／訂閱', report: '橘貓收支報表', loans: '貸款與借出', notes: '記事', settings: '設定' };
 let loansFrom = 'home';
 function showView(v) {
   const currentViewPrev = currentView;
   currentView = v;
   document.querySelectorAll('.view').forEach(el => el.classList.toggle('active', el.id === 'view-' + v));
   if (v === 'loans' && currentViewPrev !== 'loans') loansFrom = currentViewPrev;
-  const tab = v === 'subs' ? 'ledger' : v === 'loans' ? '' : v;
+  const tab = (v === 'subs' || v === 'report') ? 'ledger' : v === 'loans' ? '' : v;
   document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.view === tab));
   $('#title').textContent = TITLES[v];
   if (v === 'ledger') renderLedger();
   if (v === 'subs') renderSubs();
+  if (v === 'report') renderReport();
   if (v === 'loans') renderLoans();
   if (v === 'notes') { if (noteSeg === 'cal') loadCalendar(); else loadTodos(); }
   if (v === 'settings') fillSettings();
@@ -2914,11 +2915,620 @@ $('#view-settings').addEventListener('click', async e => {
   if (e.key === 'Enter') { e.preventDefault(); $(sel).nextElementSibling.click(); }
 }));
 
+/* ================= 橘貓收支報表 ================= */
+let repPreset = 'thisMonth';
+let repFrom = '', repTo = '';
+let repTrendBuckets = [];
+let repPngBlob = null, repPngUrl = '', repPngName = '';
+
+function reportPresetRange(p) {
+  const now = new Date(), y = now.getFullYear(), m = now.getMonth() + 1, t = today();
+  if (p === 'lastMonth') {
+    const d = new Date(y, m - 2, 1), ly = d.getFullYear(), lm = d.getMonth() + 1;
+    return [ly + '-' + pad(lm) + '-01', ly + '-' + pad(lm) + '-' + pad(daysInMonth(ly, lm))];
+  }
+  if (p === '7d') return [addDays(t, -6), t];
+  if (p === '30d') return [addDays(t, -29), t];
+  if (p === 'thisYear') return [y + '-01-01', y + '-12-31'];
+  if (p === 'lastYear') return [(y - 1) + '-01-01', (y - 1) + '-12-31'];
+  return [y + '-' + pad(m) + '-01', y + '-' + pad(m) + '-' + pad(daysInMonth(y, m))];
+}
+
+function buildReportStats(from, to) {
+  if (from > to) { const tmp = from; from = to; to = tmp; }
+  const days = Math.max(1, Math.round((new Date(to + 'T00:00:00') - new Date(from + 'T00:00:00')) / 864e5) + 1);
+  const data = expensesBetween(from, to);
+  const out = data.filter(e => e.kind === '支出'), inc = data.filter(e => e.kind === '收入');
+  const sumOut = out.reduce((s, e) => s + e.amount, 0), sumIn = inc.reduce((s, e) => s + e.amount, 0);
+  const balance = sumIn - sumOut;
+  const saveRate = sumIn > 0 ? Math.round(balance / sumIn * 100) : null;
+  const dailyAvg = sumOut / days;
+
+  // 等長前期對比
+  const prevFrom = addDays(from, -days), prevTo = addDays(from, -1);
+  const prevOut = expensesBetween(prevFrom, prevTo).filter(e => e.kind === '支出').reduce((s, e) => s + e.amount, 0);
+  const diffOut = sumOut - prevOut;
+  const diffPct = prevOut > 0 ? Math.round(diffOut / prevOut * 100) : null;
+
+  // 分類統計
+  const byCat = {};
+  out.forEach(e => { const c = byCat[e.category] = byCat[e.category] || { n: 0, v: 0 }; c.n++; c.v += e.amount; });
+  const cats = Object.keys(byCat).sort((a, b) => byCat[b].v - byCat[a].v)
+    .map(c => ({ c, n: byCat[c].n, v: byCat[c].v, p: sumOut > 0 ? byCat[c].v / sumOut : 0 }));
+
+  // 付款方式統計
+  const byPay = {};
+  out.forEach(e => { const p = e.payment || '現金'; (byPay[p] = byPay[p] || { n: 0, v: 0 }).n++; byPay[p].v += e.amount; });
+  const pays = Object.keys(byPay).sort((a, b) => byPay[b].v - byPay[a].v)
+    .map(p => ({ p, n: byPay[p].n, v: byPay[p].v, pct: sumOut > 0 ? byPay[p].v / sumOut : 0 }));
+
+  // Top 5 最大筆支出
+  const top5 = out.slice().sort((a, b) => b.amount - a.amount || b.date.localeCompare(a.date)).slice(0, 5);
+
+  // 走勢分桶（<=31 天按日、<=92 天按週、>92 天按月）
+  const buckets = [];
+  let unit = '每日';
+  if (days <= 31) {
+    for (let d = from; d <= to; d = addDays(d, 1)) {
+      const v = out.filter(e => e.date === d).reduce((s, e) => s + e.amount, 0);
+      buckets.push({ key: d, label: String(Number(d.slice(8))), title: dayLabel(d), v });
+    }
+  } else if (days <= 92) {
+    unit = '每週';
+    let cur = from;
+    while (cur <= to) {
+      const end = addDays(cur, 6) < to ? addDays(cur, 6) : to;
+      const v = out.filter(e => e.date >= cur && e.date <= end).reduce((s, e) => s + e.amount, 0);
+      buckets.push({ key: cur, label: Number(cur.slice(5, 7)) + '/' + Number(cur.slice(8)), title: cur.slice(5) + '～' + end.slice(5), v });
+      cur = addDays(end, 1);
+    }
+  } else {
+    unit = '每月';
+    let y = Number(from.slice(0, 4)), m = Number(from.slice(5, 7));
+    const endYm = to.slice(0, 7);
+    for (let i = 0; i < 60; i++) {
+      const k = y + '-' + pad(m);
+      if (k > endYm) break;
+      const v = out.filter(e => e.date.slice(0, 7) === k).reduce((s, e) => s + e.amount, 0);
+      buckets.push({ key: k, label: (m === 1 ? y.toString().slice(2) + '/' : '') + m + '月', title: y + '年' + m + '月', v });
+      if (++m > 12) { m = 1; y++; }
+    }
+  }
+
+  let mood = 'happy', comment = '收支紀錄整齊清楚，這段期間平均每天花 ' + money(dailyAvg) + '，繼續保持！';
+  if (!data.length) { mood = 'sleep'; comment = '這段期間還沒有記帳紀錄，兩隻橘貓先睡個午覺～'; }
+  else if (balance < 0 && sumIn > 0) { mood = 'sweat'; comment = '喵嗚！支出比收入多了 ' + money(-balance) + '，接下來一起稍微省一點喔～'; }
+  else if (saveRate != null && saveRate >= 30) { mood = 'happy'; comment = '超棒的！這段期間存下了 ' + saveRate + '%，橘貓給你大大的讚！'; }
+
+  return { from, to, days, data, out, inc, sumOut, sumIn, balance, saveRate, dailyAvg, prevOut, diffOut, diffPct, cats, pays, top5, buckets, unit, mood, comment };
+}
+
+function renderReport() {
+  if (!repFrom || !repTo) { const r = reportPresetRange(repPreset); repFrom = r[0]; repTo = r[1]; }
+  $('#repFrom').value = repFrom;
+  $('#repTo').value = repTo;
+  document.querySelectorAll('#repPresets button').forEach(b => b.classList.toggle('active', b.dataset.preset === repPreset));
+
+  const s = buildReportStats(repFrom, repTo);
+  repTrendBuckets = s.buckets;
+  const body = $('#reportBody');
+
+  if (!s.data.length) {
+    body.innerHTML = emptyHtml('div', s.from + ' ～ ' + s.to + '<br>這段期間還沒有記帳紀錄');
+    return;
+  }
+
+  const diffHtml = s.diffPct == null
+    ? '<span class="rep-diff flat">前期無支出紀錄</span>'
+    : '<span class="rep-diff ' + (s.diffOut > 0 ? 'up' : 'down') + '">' +
+      (s.diffOut > 0 ? '較前期 +' + s.diffPct + '%（多花 ' + money(s.diffOut) + '）'
+        : s.diffOut < 0 ? '較前期 ' + s.diffPct + '%（少花 ' + money(-s.diffOut) + '）'
+        : '與前期持平') + '</span>';
+
+  // 走勢圖 SVG
+  const maxV = Math.max(1, ...s.buckets.map(b => b.v));
+  const avgV = s.buckets.length ? s.sumOut / s.buckets.length : 0;
+  const W = 320, H = 136, gap = s.buckets.length > 18 ? 2 : 6, bw = (W - gap * (s.buckets.length - 1)) / Math.max(1, s.buckets.length);
+  const step = s.buckets.length > 20 ? 5 : s.buckets.length > 10 ? 2 : 1;
+  let barSvg = '<svg class="bars" viewBox="0 0 ' + W + ' ' + H + '">';
+  s.buckets.forEach((b, k) => {
+    const h = b.v ? Math.max(b.v / maxV * H, 4) : 0, x = k * (bw + gap);
+    barSvg += '<rect data-rep-bar="' + k + '" x="' + x.toFixed(1) + '" y="' + (H - h).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="' + Math.min(3, bw / 2).toFixed(1) + '"' + (b.v === maxV && b.v > 0 ? ' class="now"' : '') + '/>';
+    barSvg += '<rect data-rep-bar="' + k + '" x="' + x.toFixed(1) + '" y="0" width="' + bw.toFixed(1) + '" height="' + H + '" class="bar-hit"/>';
+  });
+  const ay = H - avgV / maxV * H;
+  barSvg += '<line x1="0" x2="' + W + '" y1="' + ay.toFixed(1) + '" y2="' + ay.toFixed(1) + '" class="avg"/></svg>';
+  const barLabels = '<div class="bar-labels">' + s.buckets.map((b, k) =>
+    '<span>' + (k % step === 0 || k === s.buckets.length - 1 ? esc(b.label) : '') + '</span>'
+  ).join('') + '</div>';
+
+  body.innerHTML =
+    '<div class="hero cat-house rep-hero">' +
+      '<svg class="cat-ears-svg" viewBox="0 0 116 30" aria-hidden="true">' +
+        '<path d="M8 30 L21 4 Q23 1 26 4 L46 30 Z" fill="#dc863e" stroke="#433126" stroke-width="2.6" stroke-linejoin="round"/>' +
+        '<path d="M16 28 L23 11 L36 28 Z" fill="#f3b7a8"/>' +
+        '<path d="M16 14 L23 17 M13 20 L20 22" stroke="#b55d24" stroke-width="2" stroke-linecap="round"/>' +
+        '<path d="M70 30 L90 4 Q93 1 95 4 L108 30 Z" fill="#dc863e" stroke="#433126" stroke-width="2.6" stroke-linejoin="round"/>' +
+        '<path d="M80 28 L93 11 L100 28 Z" fill="#f3b7a8"/>' +
+        '<path d="M100 14 L93 17 M103 20 L96 22" stroke="#b55d24" stroke-width="2" stroke-linecap="round"/>' +
+      '</svg>' +
+      '<div class="cat-window"><img src="' + (CAT_MOODS[s.mood] || CAT_MOODS.happy) + '" class="hero-mascot" alt=""></div>' +
+      '<div class="hero-label">' + esc(s.from.replace(/-/g, '/')) + ' – ' + esc(s.to.replace(/-/g, '/')) + '（' + s.days + ' 天）</div>' +
+      '<div class="hero-amount">' + money(s.sumOut) + '</div>' +
+      diffHtml +
+      '<div class="rep-kpi-grid">' +
+        '<div><span>總收入</span><b class="rep-in">' + money(s.sumIn) + '</b></div>' +
+        '<div><span>淨結餘</span><b>' + money(s.balance) + '</b></div>' +
+        '<div><span>日均支出</span><b>' + money(s.dailyAvg) + '</b></div>' +
+        '<div><span>' + (s.saveRate != null ? '儲蓄率' : '總筆數') + '</span><b>' + (s.saveRate != null ? s.saveRate + '%' : s.data.length + ' 筆') + '</b></div>' +
+      '</div>' +
+    '</div>' +
+
+    '<div class="panel rep-comment-card">' +
+      '<div class="rep-comment-art">' + mascotSvg(s.mood) + '</div>' +
+      '<div><div class="cat-banner-title">橘貓財務小評</div><p class="hint" style="margin:2px 0 0">' + esc(s.comment) + '</p></div>' +
+    '</div>' +
+
+    (s.cats.length ? (
+      '<div class="section-head"><h2>支出分類佔比</h2><span class="sub">' + s.out.length + ' 筆支出</span></div>' +
+      '<div class="panel cat-panel"><div class="donut-wrap"><svg id="repDonut" viewBox="0 0 120 120"></svg>' +
+        '<div class="donut-center"><span>總支出</span><b>' + money(s.sumOut) + '</b></div></div></div>' +
+      '<div class="rank-list">' + s.cats.map(x =>
+        '<div class="rank">' + catIco(x.c) +
+        '<div class="main"><div class="rank-top"><span class="t">' + esc(x.c) + '</span><span class="sub">' + x.n + ' 筆</span>' +
+        '<b>' + money(x.v) + '</b></div>' +
+        '<div class="rank-bar"><i style="width:' + Math.max(x.p * 100, 2).toFixed(1) + '%;background:' + catColor(x.c) + '"></i><span>' + (x.p * 100).toFixed(1) + '%</span></div></div></div>'
+      ).join('') + '</div>'
+    ) : '') +
+
+    (s.sumOut > 0 ? (
+      '<div class="panel trend-panel"><div class="trend-head"><h2>' + s.unit + '支出走勢</h2><span class="sub">虛線平均 ' + money(avgV) + '</span></div>' +
+      '<div id="repTrendPicked" class="trend-picked">點擊柱狀圖查看單期金額</div>' +
+      barSvg + barLabels + '</div>'
+    ) : '') +
+
+    (s.pays.length ? (
+      '<div class="section-head"><h2>付款方式分析</h2><span class="sub">支出合計</span></div>' +
+      '<div class="panel pay-summary">' + s.pays.map(p =>
+        '<div class="pay-row"><span class="t">' + esc(p.p) + '</span><span class="sub">' + p.n + ' 筆 · ' + (p.pct * 100).toFixed(0) + '%</span><b>' + money(p.v) + '</b></div>'
+      ).join('') + '</div>'
+    ) : '') +
+
+    (s.top5.length ? (
+      '<div class="section-head"><h2>最高支出 Top ' + s.top5.length + '</h2><span class="sub">點項目可編輯</span></div>' +
+      '<div class="day-card">' + s.top5.map((e, idx) =>
+        '<div class="tx" data-edit="' + esc(e.id) + '">' + brandIco(e.note, e.category) +
+        '<div class="main"><div class="t"><span class="rep-rank-num">' + (idx + 1) + '</span>' + esc(e.note || e.category) + '</div>' +
+        '<div class="sub">' + esc(e.date.replace(/-/g, '/')) + ' · ' + esc(e.category) + ' · ' + esc(e.payment) + '</div></div>' +
+        '<span class="amt-out">-' + money(e.amount) + '</span></div>'
+      ).join('') + '</div>'
+    ) : '');
+
+  if (s.cats.length) {
+    const R = 48, C = 2 * Math.PI * R;
+    let off = 0, html = '<circle cx="60" cy="60" r="' + R + '" stroke="#efe9e1" stroke-width="14"/>';
+    s.cats.forEach(p => {
+      const len = p.v / s.sumOut * C;
+      html += '<circle cx="60" cy="60" r="' + R + '" stroke="' + catColor(p.c) + '" stroke-width="14" ' +
+        'stroke-dasharray="' + Math.max(len - 1.5, 0.5).toFixed(2) + ' ' + C.toFixed(2) + '" stroke-dashoffset="' + (-off).toFixed(2) + '"/>';
+      off += len;
+    });
+    const dn = $('#repDonut');
+    if (dn) dn.innerHTML = html;
+  }
+}
+
+/* ---------- 繪製高畫質「橘貓收支報表」PNG 圖片 ---------- */
+function loadImgSafe(src) {
+  return new Promise(resolve => {
+    if (!src) return resolve(null);
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+function rr(ctx, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function drawPaw(ctx, x, y, sc, alpha) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(sc, sc);
+  ctx.fillStyle = 'rgba(201,111,59,' + alpha + ')';
+  [[-12, -10, 4.2], [-4, -16, 4.4], [5, -16, 4.4], [13, -10, 4.2]].forEach(([cx, cy, rad]) => {
+    ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.fill();
+  });
+  ctx.beginPath(); ctx.ellipse(0, 2, 10, 8, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+async function exportReportImage() {
+  const s = buildReportStats(repFrom, repTo);
+  if (!s.data.length) { toast('這段期間沒有記帳資料可匯出'); return; }
+  const btn = $('#repExportImg');
+  btn.disabled = true; btn.textContent = '繪製報表中…';
+  try {
+    const showCats = s.cats.slice(0, 7);
+    const showTop = s.top5.slice(0, 5);
+    const heroImg = await loadImgSafe(CAT_MOODS[s.mood] || CAT_MOODS.happy);
+    const sleepImg = await loadImgSafe(CAT_MOODS.sleep);
+    const catImgs = {};
+    await Promise.all(showCats.map(async x => { catImgs[x.c] = await loadImgSafe(catPhoto(x.c)); }));
+
+    const W = 900, padX = 48;
+    const catSectionH = showCats.length ? (310 + showCats.length * 64 + 28) : 0;
+    const trendSectionH = s.sumOut > 0 ? 290 : 0;
+    const paySectionH = s.pays.length ? (90 + s.pays.length * 46) : 0;
+    const topSectionH = showTop.length ? (86 + showTop.length * 62) : 0;
+    const H = 430 + catSectionH + trendSectionH + paySectionH + topSectionH + 150;
+
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d');
+    const FONT = '"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif';
+
+    // 1. 暖奶油紙底 + 貓腳印點綴
+    ctx.fillStyle = '#f6efe6';
+    ctx.fillRect(0, 0, W, H);
+    for (let gy = 70; gy < H; gy += 210) {
+      drawPaw(ctx, 56, gy, 1.3, 0.08);
+      drawPaw(ctx, W - 56, gy + 95, 1.2, 0.08);
+    }
+
+    // 2. 暖木貓屋主卡（含橘貓尖耳 + 雙貓拱窗）
+    let y = 58;
+    const cardW = W - padX * 2;
+    // 橘貓尖耳
+    const drawEar = (ox, flip) => {
+      ctx.save(); ctx.translate(ox, y);
+      if (flip) ctx.scale(-1, 1);
+      ctx.beginPath(); ctx.moveTo(0, 6); ctx.lineTo(18, -32); ctx.lineTo(48, 6); ctx.closePath();
+      ctx.fillStyle = '#dc863e'; ctx.fill();
+      ctx.lineWidth = 4; ctx.strokeStyle = '#433126'; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(11, 3); ctx.lineTo(20, -20); ctx.lineTo(36, 3); ctx.closePath();
+      ctx.fillStyle = '#f3b7a8'; ctx.fill();
+      ctx.restore();
+    };
+    drawEar(padX + 34, false);
+    drawEar(padX + 152, true);
+
+    const heroH = 326;
+    const grad = ctx.createLinearGradient(padX, y, padX + cardW, y + heroH);
+    grad.addColorStop(0, '#4b372b'); grad.addColorStop(1, '#3a2a20');
+    rr(ctx, padX, y, cardW, heroH, 32);
+    ctx.fillStyle = grad; ctx.fill();
+
+    // 拱窗雙貓
+    if (heroImg) {
+      const wx = padX + cardW - 178, wy = y + 26, ws = 148;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(wx, wy + ws - 24);
+      ctx.lineTo(wx, wy + 74);
+      ctx.arc(wx + ws / 2, wy + 74, ws / 2, Math.PI, 0);
+      ctx.lineTo(wx + ws, wy + ws - 24);
+      ctx.arcTo(wx + ws, wy + ws, wx + ws - 24, wy + ws, 24);
+      ctx.lineTo(wx + 24, wy + ws);
+      ctx.arcTo(wx, wy + ws, wx, wy + ws - 24, 24);
+      ctx.closePath();
+      ctx.fillStyle = '#faf6f0'; ctx.fill();
+      ctx.save(); ctx.clip();
+      ctx.drawImage(heroImg, wx, wy, ws, ws);
+      ctx.restore();
+      ctx.lineWidth = 4; ctx.strokeStyle = '#e6cdb6'; ctx.stroke();
+      ctx.restore();
+    }
+
+    // 標題與日期區間
+    ctx.fillStyle = '#e6cdb6'; ctx.font = '600 22px ' + FONT;
+    ctx.fillText('橘貓收支報表', padX + 36, y + 54);
+    ctx.fillStyle = '#c9b7a6'; ctx.font = '500 20px ' + FONT;
+    ctx.fillText(s.from.replace(/-/g, '/') + ' – ' + s.to.replace(/-/g, '/') + '（共 ' + s.days + ' 天）', padX + 36, y + 88);
+
+    // 總支出大數字
+    ctx.fillStyle = '#fff'; ctx.font = '700 62px ' + FONT;
+    ctx.fillText(money(s.sumOut), padX + 36, y + 162);
+
+    // 較前期對比
+    if (s.diffPct != null) {
+      const dt = s.diffOut > 0 ? '較前期 +' + s.diffPct + '%（多花 ' + money(s.diffOut) + '）'
+        : s.diffOut < 0 ? '較前期 ' + s.diffPct + '%（少花 ' + money(-s.diffOut) + '）' : '與前期持平';
+      ctx.fillStyle = s.diffOut > 0 ? '#f0a690' : '#a8cf97';
+      ctx.font = '600 20px ' + FONT;
+      ctx.fillText(dt, padX + 36, y + 198);
+    }
+
+    // 四格 KPI
+    const kpis = [
+      ['總收入', money(s.sumIn), '#a8cf97'],
+      ['淨結餘', money(s.balance), '#fff'],
+      ['日均支出', money(s.dailyAvg), '#f5d4b8'],
+      [s.saveRate != null ? '儲蓄率' : '總筆數', s.saveRate != null ? s.saveRate + '%' : s.data.length + ' 筆', '#fff']
+    ];
+    const kw = (cardW - 72 - 36) / 4;
+    kpis.forEach(([lbl, val, col], i) => {
+      const kx = padX + 36 + i * (kw + 12), ky = y + 224;
+      rr(ctx, kx, ky, kw, 76, 16);
+      ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fill();
+      ctx.fillStyle = '#c9b7a6'; ctx.font = '500 17px ' + FONT;
+      ctx.fillText(lbl, kx + 16, ky + 28);
+      ctx.fillStyle = col; ctx.font = '700 24px ' + FONT;
+      ctx.fillText(val, kx + 16, ky + 60);
+    });
+    y += heroH + 28;
+
+    // 3. 支出分類圓環圖 + 貓咪分類排行
+    if (showCats.length) {
+      const ch = 280 + showCats.length * 64 + 24;
+      rr(ctx, padX, y, cardW, ch, 28);
+      ctx.fillStyle = '#faf6f0'; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(112,78,52,0.12)'; ctx.stroke();
+
+      ctx.fillStyle = '#34261d'; ctx.font = '700 26px ' + FONT;
+      ctx.fillText('支出分類佔比', padX + 32, y + 48);
+      ctx.fillStyle = '#7c6b5d'; ctx.font = '500 20px ' + FONT;
+      ctx.textAlign = 'right';
+      ctx.fillText(s.out.length + ' 筆支出', padX + cardW - 32, y + 48);
+      ctx.textAlign = 'left';
+
+      // Donut
+      const cx = W / 2, cy = y + 164, R = 82;
+      ctx.lineWidth = 26;
+      ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.strokeStyle = '#efe7dc'; ctx.stroke();
+      let ang = -Math.PI / 2;
+      s.cats.forEach(p => {
+        const sweep = (p.v / s.sumOut) * Math.PI * 2;
+        ctx.beginPath(); ctx.arc(cx, cy, R, ang, ang + Math.max(sweep - 0.03, 0.02));
+        ctx.strokeStyle = catColor(p.c); ctx.stroke();
+        ang += sweep;
+      });
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#7c6b5d'; ctx.font = '500 18px ' + FONT; ctx.fillText('總支出', cx, cy - 6);
+      ctx.fillStyle = '#34261d'; ctx.font = '700 26px ' + FONT; ctx.fillText(money(s.sumOut), cx, cy + 26);
+      ctx.textAlign = 'left';
+
+      // 分類排行（帶暖水彩貓咪圓圖）
+      let ry = y + 282;
+      showCats.forEach(x => {
+        const ix = padX + 32, iy = ry;
+        if (catImgs[x.c]) {
+          ctx.save();
+          ctx.beginPath(); ctx.arc(ix + 24, iy + 24, 24, 0, Math.PI * 2); ctx.clip();
+          ctx.drawImage(catImgs[x.c], ix, iy, 48, 48);
+          ctx.restore();
+          ctx.beginPath(); ctx.arc(ix + 24, iy + 24, 24, 0, Math.PI * 2);
+          ctx.lineWidth = 2; ctx.strokeStyle = '#e6dfd4'; ctx.stroke();
+        } else {
+          ctx.beginPath(); ctx.arc(ix + 24, iy + 24, 24, 0, Math.PI * 2);
+          ctx.fillStyle = catColor(x.c); ctx.fill();
+          ctx.fillStyle = '#fff'; ctx.font = '700 20px ' + FONT; ctx.textAlign = 'center';
+          ctx.fillText(x.c.slice(0, 1), ix + 24, iy + 31); ctx.textAlign = 'left';
+        }
+        const tx = ix + 64, barW = cardW - 128;
+        ctx.fillStyle = '#34261d'; ctx.font = '700 22px ' + FONT;
+        ctx.fillText(x.c + '（' + x.n + ' 筆）', tx, iy + 22);
+        ctx.textAlign = 'right';
+        ctx.fillText(money(x.v) + '  ' + (x.p * 100).toFixed(1) + '%', padX + cardW - 32, iy + 22);
+        ctx.textAlign = 'left';
+        rr(ctx, tx, iy + 34, barW, 10, 5); ctx.fillStyle = '#ede5da'; ctx.fill();
+        rr(ctx, tx, iy + 34, Math.max(barW * x.p, 10), 10, 5); ctx.fillStyle = catColor(x.c); ctx.fill();
+        ry += 64;
+      });
+      y += ch + 24;
+    }
+
+    // 4. 走勢長條圖
+    if (s.sumOut > 0) {
+      const th = 266;
+      rr(ctx, padX, y, cardW, th, 28);
+      ctx.fillStyle = '#faf6f0'; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(112,78,52,0.12)'; ctx.stroke();
+      const maxV = Math.max(1, ...s.buckets.map(b => b.v));
+      const avgV = s.sumOut / Math.max(1, s.buckets.length);
+      ctx.fillStyle = '#34261d'; ctx.font = '700 26px ' + FONT;
+      ctx.fillText(s.unit + '支出走勢', padX + 32, y + 48);
+      ctx.fillStyle = '#7c6b5d'; ctx.font = '500 19px ' + FONT; ctx.textAlign = 'right';
+      ctx.fillText('平均 ' + money(avgV) + '｜最高 ' + money(maxV), padX + cardW - 32, y + 48);
+      ctx.textAlign = 'left';
+
+      const bx0 = padX + 34, by0 = y + 76, bwAll = cardW - 68, bhAll = 142;
+      const gap = s.buckets.length > 18 ? 4 : 10;
+      const bw = (bwAll - gap * (s.buckets.length - 1)) / Math.max(1, s.buckets.length);
+      const step = s.buckets.length > 20 ? 5 : s.buckets.length > 10 ? 2 : 1;
+      s.buckets.forEach((b, k) => {
+        const bh = b.v ? Math.max(b.v / maxV * bhAll, 6) : 0;
+        const bx = bx0 + k * (bw + gap);
+        if (bh > 0) {
+          rr(ctx, bx, by0 + bhAll - bh, bw, bh, Math.min(6, bw / 2));
+          ctx.fillStyle = b.v === maxV ? '#c96f3b' : '#dfbe9f'; ctx.fill();
+        }
+        if (k % step === 0 || k === s.buckets.length - 1) {
+          ctx.fillStyle = '#7c6b5d'; ctx.font = '500 16px ' + FONT; ctx.textAlign = 'center';
+          ctx.fillText(b.label, bx + bw / 2, by0 + bhAll + 26);
+        }
+      });
+      ctx.textAlign = 'left';
+      const ay = by0 + bhAll - avgV / maxV * bhAll;
+      ctx.save(); ctx.setLineDash([8, 6]); ctx.strokeStyle = 'rgba(67,49,38,0.45)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(bx0, ay); ctx.lineTo(bx0 + bwAll, ay); ctx.stroke(); ctx.restore();
+      y += th + 24;
+    }
+
+    // 5. 付款方式
+    if (s.pays.length) {
+      const ph = 68 + s.pays.length * 44;
+      rr(ctx, padX, y, cardW, ph, 24);
+      ctx.fillStyle = '#faf6f0'; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(112,78,52,0.12)'; ctx.stroke();
+      ctx.fillStyle = '#34261d'; ctx.font = '700 24px ' + FONT;
+      ctx.fillText('付款方式分析', padX + 32, y + 44);
+      let py = y + 84;
+      s.pays.forEach(p => {
+        ctx.fillStyle = '#47372c'; ctx.font = '600 21px ' + FONT;
+        ctx.fillText(p.p + '（' + p.n + ' 筆 · ' + (p.pct * 100).toFixed(0) + '%）', padX + 32, py);
+        ctx.textAlign = 'right'; ctx.fillStyle = '#34261d'; ctx.font = '700 22px ' + FONT;
+        ctx.fillText(money(p.v), padX + cardW - 32, py);
+        ctx.textAlign = 'left';
+        py += 44;
+      });
+      y += ph + 24;
+    }
+
+    // 6. 最高支出 Top 5
+    if (showTop.length) {
+      const th2 = 66 + showTop.length * 58;
+      rr(ctx, padX, y, cardW, th2, 24);
+      ctx.fillStyle = '#faf6f0'; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(112,78,52,0.12)'; ctx.stroke();
+      ctx.fillStyle = '#34261d'; ctx.font = '700 24px ' + FONT;
+      ctx.fillText('最高支出 Top ' + showTop.length, padX + 32, y + 44);
+      let ty = y + 86;
+      showTop.forEach((e, idx) => {
+        ctx.fillStyle = '#c96f3b'; ctx.font = '700 20px ' + FONT;
+        ctx.fillText((idx + 1) + '.', padX + 32, ty);
+        ctx.fillStyle = '#34261d'; ctx.font = '600 21px ' + FONT;
+        ctx.fillText((e.note || e.category).slice(0, 18), padX + 64, ty);
+        ctx.fillStyle = '#7c6b5d'; ctx.font = '500 16px ' + FONT;
+        ctx.fillText(e.date.replace(/-/g, '/') + ' · ' + e.category + ' · ' + e.payment, padX + 64, ty + 23);
+        ctx.textAlign = 'right'; ctx.fillStyle = '#34261d'; ctx.font = '700 22px ' + FONT;
+        ctx.fillText('-' + money(e.amount), padX + cardW - 32, ty + 6);
+        ctx.textAlign = 'left';
+        ty += 58;
+      });
+      y += th2 + 28;
+    }
+
+    // 7. 可愛貓咪頁尾
+    if (sleepImg) {
+      ctx.save();
+      rr(ctx, W / 2 - 42, y, 84, 84, 20); ctx.clip();
+      ctx.drawImage(sleepImg, W / 2 - 42, y, 84, 84);
+      ctx.restore();
+    }
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#7c6b5d'; ctx.font = '600 18px ' + FONT;
+    ctx.fillText('語音記事・橘貓樂園  ｜  產生於 ' + today().replace(/-/g, '/'), W / 2, y + 114);
+
+    const blob = await new Promise(resolve => cv.toBlob(resolve, 'image/png'));
+    if (repPngUrl) URL.revokeObjectURL(repPngUrl);
+    repPngBlob = blob;
+    repPngUrl = URL.createObjectURL(blob);
+    repPngName = '橘貓收支報表_' + s.from + '_' + s.to + '.png';
+    $('#repPrevImg').src = repPngUrl;
+    $('#reportPreview').hidden = false;
+    document.body.classList.add('sheet-open');
+    armBack();
+  } catch (e) {
+    toast('產生報表圖片失敗：' + e.message, 3500);
+  } finally {
+    btn.disabled = false; btn.textContent = '📸 輸出報表圖片';
+  }
+}
+
+function closeReportPreview() {
+  $('#reportPreview').hidden = true;
+  document.body.classList.remove('sheet-open');
+}
+function downloadReportPng() {
+  if (!repPngUrl) return;
+  const a = document.createElement('a');
+  a.href = repPngUrl; a.download = repPngName || '橘貓收支報表.png';
+  document.body.appendChild(a); a.click(); a.remove();
+  toast('✅ 已開始下載報表圖片');
+}
+async function shareReportPng() {
+  if (!repPngBlob) return;
+  try {
+    const file = new File([repPngBlob], repPngName || '橘貓收支報表.png', { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: '橘貓收支報表' });
+      return;
+    }
+  } catch (e) {
+    if (e && e.name === 'AbortError') return;
+  }
+  downloadReportPng();
+}
+
+$('#repPresets').addEventListener('click', e => {
+  const b = e.target.closest('[data-preset]');
+  if (!b) return;
+  repPreset = b.dataset.preset;
+  const r = reportPresetRange(repPreset);
+  repFrom = r[0]; repTo = r[1];
+  renderReport();
+});
+['#repFrom', '#repTo'].forEach(sel => $(sel).addEventListener('change', () => {
+  repPreset = '';
+  repFrom = $('#repFrom').value || today();
+  repTo = $('#repTo').value || repFrom;
+  renderReport();
+}));
+$('#reportBody').addEventListener('click', e => {
+  const bar = e.target.closest('[data-rep-bar]');
+  if (bar) {
+    const idx = Number(bar.dataset.repBar), b = repTrendBuckets[idx];
+    if (b) {
+      $('#reportBody').querySelectorAll('rect.picked').forEach(el => el.classList.remove('picked'));
+      const vis = $('#reportBody').querySelector('rect[data-rep-bar="' + idx + '"]:not(.bar-hit)');
+      if (vis) vis.classList.add('picked');
+      const pk = $('#repTrendPicked');
+      if (pk) pk.innerHTML = '<b>' + esc(b.title) + '</b>：' + money(b.v);
+    }
+    return;
+  }
+  const row = e.target.closest('[data-edit]');
+  if (row) openSheet(row.dataset.edit);
+});
+$('#repExportImg').addEventListener('click', exportReportImage);
+$('#repPrevClose').addEventListener('click', closeReportPreview);
+$('#reportPreview').addEventListener('click', e => { if (e.target.id === 'reportPreview') closeReportPreview(); });
+$('#repPrevSave').addEventListener('click', shareReportPng);
+$('#repPrevShare').addEventListener('click', shareReportPng);
+$('#repPrevDown').addEventListener('click', downloadReportPng);
+$('#repCopyText').addEventListener('click', async () => {
+  const s = buildReportStats(repFrom, repTo);
+  if (!s.data.length) { toast('這段期間沒有記帳資料'); return; }
+  const lines = [
+    '🐱 橘貓收支報表（' + s.from + ' ～ ' + s.to + '，共 ' + s.days + ' 天）',
+    '總支出：' + money(s.sumOut) + '｜總收入：' + money(s.sumIn) + '｜淨結餘：' + money(s.balance),
+    '日均支出：' + money(s.dailyAvg) + (s.saveRate != null ? '｜儲蓄率：' + s.saveRate + '%' : ''),
+    '',
+    '【支出分類】',
+    ...s.cats.map(x => '・' + x.c + '：' + money(x.v) + '（' + (x.p * 100).toFixed(1) + '%，' + x.n + ' 筆）'),
+    '',
+    '【最高支出 Top ' + s.top5.length + '】',
+    ...s.top5.map((e, i) => (i + 1) + '. ' + e.date + ' ' + (e.note || e.category) + ' ' + money(e.amount))
+  ].join('\n');
+  try { await navigator.clipboard.writeText(lines); toast('✅ 已複製報表摘要'); }
+  catch (e) { toast('無法存取剪貼簿，請改用輸出圖片', 3000); }
+});
+$('#repExportCsv').addEventListener('click', () => {
+  const s = buildReportStats(repFrom, repTo);
+  if (!s.data.length) { toast('這段期間沒有記帳資料'); return; }
+  const cell = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const rows = [['日期', '類型', '金額', '分類', '付款方式', '說明']].concat(
+    s.data.map(e => [e.date, e.kind, e.amount, e.category, e.payment, e.note || ''])
+  );
+  const csv = '\uFEFF' + rows.map(r => r.map(cell).join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = '橘貓收支報表_' + s.from + '_' + s.to + '.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast('✅ 已匯出 CSV');
+});
+
 /* ================= 啟動 ================= */
 function renderLocal() {
   renderHome();
   if (currentView === 'ledger') renderLedger();
   if (currentView === 'subs') renderSubs();
+  if (currentView === 'report') renderReport();
   if (currentView === 'loans') renderLoans();
   renderLoansSummary();
   updateBadge();
@@ -2987,8 +3597,10 @@ function goBack() {
   if (!$('#todoSheet').hidden) { closeTodoSheet(); return true; }
   if (!$('#repaySheet').hidden) { closeRepaySheet(); return true; }
   if (!$('#loanSheet').hidden) { closeLoanSheet(); return true; }
+  if (!$('#reportPreview').hidden) { closeReportPreview(); return true; }
   if (!$('#sideMenu').hidden) { closeMenu(); return true; }
   if (currentView === 'loans') { showView(loansFrom || 'home'); return true; }
+  if (currentView === 'report') { showView('ledger'); return true; }
   if (currentView === 'subs') {
     if (subEditing) { subEditing = null; renderSubs(); } else showView('ledger');
     return true;

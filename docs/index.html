@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#f3efe9">
   <title>語音記事</title>
-  <link rel="manifest" href="manifest.webmanifest?v=35">
-  <link rel="icon" href="icons/cat-app-192.png?v=35">
-  <link rel="apple-touch-icon" href="icons/cat-app-192.png?v=35">
+  <link rel="manifest" href="manifest.webmanifest?v=36">
+  <link rel="icon" href="icons/cat-app-192.png?v=36">
+  <link rel="apple-touch-icon" href="icons/cat-app-192.png?v=36">
   <link rel="preload" as="image" href="icons/cat-listen.jpg?v=35">
-  <link rel="stylesheet" href="style.css?v=35">
+  <link rel="stylesheet" href="style.css?v=36">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -184,6 +184,12 @@
         <svg class="chev"><use href="#i-right"/></svg>
       </button>
 
+      <button id="reportCard" class="link-card report-entry" data-goto="report">
+        <span class="link-ico report-ico"><svg><use href="#i-c-chart"/></svg></span>
+        <span class="main"><span class="t">橘貓收支報表</span><span class="sub">自訂時間段・圖表分析・輸出報表圖片</span></span>
+        <svg class="chev"><use href="#i-right"/></svg>
+      </button>
+
       <div class="segmented three" id="ledgerTabs">
         <button data-ltab="list" class="active">明細</button><button data-ltab="cat">分類</button><button data-ltab="trend">走勢</button>
       </div>
@@ -218,6 +224,34 @@
       </div>
       <div id="subEditor"></div>
       <div id="subsList"></div>
+    </section>
+
+    <!-- 橘貓收支報表 -->
+    <section id="view-report" class="view">
+      <button class="text-btn back" data-goto="ledger"><svg><use href="#i-left"/></svg>記帳</button>
+
+      <div class="panel report-range-card">
+        <div class="rep-presets" id="repPresets">
+          <button type="button" data-preset="thisMonth" class="active">本月</button>
+          <button type="button" data-preset="lastMonth">上個月</button>
+          <button type="button" data-preset="7d">近 7 天</button>
+          <button type="button" data-preset="30d">近 30 天</button>
+          <button type="button" data-preset="thisYear">今年</button>
+          <button type="button" data-preset="lastYear">去年</button>
+        </div>
+        <div class="rep-dates">
+          <label class="todo-field"><span>開始日期</span><input id="repFrom" type="date"></label>
+          <span class="rep-tilde">～</span>
+          <label class="todo-field"><span>結束日期</span><input id="repTo" type="date"></label>
+        </div>
+        <div class="rep-actions">
+          <button id="repExportImg" class="btn accent block-half" type="button">📸 輸出報表圖片</button>
+          <button id="repCopyText" class="btn" type="button">複製摘要</button>
+          <button id="repExportCsv" class="btn" type="button">CSV</button>
+        </div>
+      </div>
+
+      <div id="reportBody"></div>
     </section>
 
     <!-- 貸款與借出（只追蹤進度，不進記帳） -->
@@ -574,7 +608,24 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script src="parser.js?v=35"></script>
-  <script src="app.js?v=35"></script>
+  <!-- 報表圖片預覽 -->
+  <div id="reportPreview" class="sheet" hidden>
+    <div class="sheet-card rep-preview-card" role="dialog" aria-label="報表圖片預覽">
+      <div class="sheet-head">
+        <button class="text-btn" id="repPrevClose" type="button">關閉</button>
+        <b>橘貓報表圖片</b>
+        <button class="btn small primary" id="repPrevSave" type="button">儲存圖片</button>
+      </div>
+      <p class="hint" style="text-align:center;margin:8px 0">長按圖片也可直接存到手機相簿</p>
+      <div class="rep-preview-wrap"><img id="repPrevImg" alt="橘貓收支報表"></div>
+      <div class="btn-row" style="margin-top:12px">
+        <button class="btn accent" id="repPrevShare" type="button">分享 / 傳到 LINE</button>
+        <button class="btn" id="repPrevDown" type="button">下載 PNG</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="parser.js?v=36"></script>
+  <script src="app.js?v=36"></script>
 </body>
 </html>
