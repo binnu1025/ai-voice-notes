@@ -135,6 +135,7 @@ function parse_(text, audio, mimeType, speed) {
   if (!key) throw new Error('尚未設定 Gemini 金鑰，請到設定頁填入');
   const mainModel = resolveModel_(PROPS.getProperty('GEMINI_MODEL'), DEFAULT_MODEL);
   const cats = getCategories_();
+  const prefs = getPrefs_();
 
   const now = new Date();
   const weekday = ['日', '一', '二', '三', '四', '五', '六'][Number(Utilities.formatDate(now, TZ, 'u')) % 7];
@@ -143,7 +144,7 @@ function parse_(text, audio, mimeType, speed) {
     '現在時間：' + Utilities.formatDate(now, TZ, 'yyyy-MM-dd HH:mm') + '（星期' + weekday + '，台灣時區）。',
     '',
     '輸出格式：{"transcript":"' + (audio ? '錄音的逐字稿（繁體中文）' : '空字串') + '","items":[...],"message":"無法解析時給使用者的簡短說明，否則空字串"}',
-    '記帳：{"type":"expense","kind":"支出或收入","amount":數字,"category":"分類","payment":"付款方式","date":"YYYY-MM-DD","note":"簡短說明"}',
+    '記帳：{"type":"expense","kind":"支出或收入","amount":數字,"category":"分類","payment":"付款方式","date":"YYYY-MM-DD","note":"簡短說明","project":"專案名稱或空字串"}',
     '行程：{"type":"event","title":"標題","date":"YYYY-MM-DD","allDay":true或false,"start":"HH:mm","end":"HH:mm","location":"地點或空字串","reminderMinutes":數字或null,"note":"補充或空字串"}',
     '待辦：{"type":"todo","title":"要做的事","due":"YYYY-MM-DD 或空字串","dueTime":"HH:mm 或空字串","note":"補充或空字串"}',
     '訂閱：{"type":"subscription","name":"名稱","amount":數字,"cycle":"月或年","day":扣款日1到31,"month":年繳的月份1到12或null,"category":"支出分類","payment":"付款方式"}',
@@ -151,6 +152,7 @@ function parse_(text, audio, mimeType, speed) {
     '規則：',
     '- 支出分類只能是：' + cats.expense.join('、') + '；收入分類只能是：' + cats.income.join('、') + '。選最貼近的一個，真的都不適合才選「其他」',
     '- 付款方式只能是：' + PAYMENTS.join('、') + '。記帳沒提到填「現金」，訂閱沒提到填「信用卡」。提到刷卡填信用卡，提到 Line Pay、街口、Apple Pay、悠遊卡等填行動支付',
+    '- 專案（project）：有提到 #標籤 或明確專案名稱時填入（去掉 #），否則填空字串' + (prefs.projects.length ? '；現有專案：' + prefs.projects.join('、') : ''),
     '- 金額轉成阿拉伯數字，例如「一百五」= 150、「兩千三」= 2300、「1.2萬」= 12000',
     '- 相對日期要換算成實際日期：「昨天」「後天」「週五」「下週三」（下週三指下一週的星期三）',
     '- 「下午兩點」= 14:00，「晚上七點半」= 19:30',
@@ -264,14 +266,24 @@ function nextQuotaReset_() {
 
 /* ========== 偏好設定（預算與預設付款方式，存在指令碼屬性） ========== */
 
+function cleanProjects_(list) {
+  const out = [];
+  (Array.isArray(list) ? list : []).forEach(s => {
+    s = String(s || '').replace(/^#+/, '').trim().slice(0, 20);
+    if (s && out.indexOf(s) < 0) out.push(s);
+  });
+  return out.slice(0, 30);
+}
+
 function getPrefs_() {
-  const def = { budget: 0, defaultPayment: '現金' };
+  const def = { budget: 0, defaultPayment: '現金', projects: [] };
   try {
     const p = JSON.parse(PROPS.getProperty('USER_PREFS') || 'null');
     if (p && typeof p === 'object') {
       const budget = Math.max(0, Math.round(Number(p.budget) || 0));
       const defaultPayment = PAYMENTS.indexOf(p.defaultPayment) >= 0 ? p.defaultPayment : def.defaultPayment;
-      return { budget: budget, defaultPayment: defaultPayment };
+      const projects = cleanProjects_(p.projects);
+      return { budget: budget, defaultPayment: defaultPayment, projects: projects };
     }
   } catch (e) { /* 格式壞掉就用預設 */ }
   return def;
@@ -287,6 +299,9 @@ function setPrefs_(p) {
     }
     if (p.defaultPayment !== undefined && PAYMENTS.indexOf(p.defaultPayment) >= 0) {
       next.defaultPayment = p.defaultPayment;
+    }
+    if (p.projects !== undefined) {
+      next.projects = cleanProjects_(p.projects);
     }
   }
   PROPS.setProperty('USER_PREFS', JSON.stringify(next));
@@ -341,7 +356,8 @@ function normalizeItem_(it, cats) {
       amount: Math.abs(Number(it.amount)) || 0,
       category: category,
       payment: PAYMENTS.indexOf(it.payment) >= 0 ? it.payment : '現金',
-      date: date, note: String(it.note || '')
+      date: date, note: String(it.note || ''),
+      project: String(it.project || '').replace(/^#+/, '').trim().slice(0, 20)
     };
   }
   if (it.type === 'event') {
@@ -431,15 +447,16 @@ function tpe_(date, hhmm) {
 const COLLECTIONS = {
   expenses: {
     tab: '記帳',
-    headers: ['ID', '日期', '類型', '金額', '分類', '付款方式', '說明', '原始內容', '建立時間', '更新時間', '同步時間'],
+    headers: ['ID', '日期', '類型', '金額', '分類', '付款方式', '說明', '原始內容', '建立時間', '專案', '更新時間', '同步時間'],
     textCols: [2],
-    toRow: r => [r.id, r.date, r.kind, r.amount, r.category, r.payment, r.note || '', r.source || '', r.createdAt || fmtNow_(), r.updatedAt || 0],
+    toRow: r => [r.id, r.date, r.kind, r.amount, r.category, r.payment, r.note || '', r.source || '', r.createdAt || fmtNow_(), r.project || '', r.updatedAt || 0],
     fromRow: v => ({
       id: String(v[0]), date: v[1] instanceof Date ? Utilities.formatDate(v[1], TZ, 'yyyy-MM-dd') : String(v[1]),
       kind: v[2] === '收入' ? '收入' : '支出', amount: Number(v[3]) || 0, category: String(v[4] || ''), payment: String(v[5] || ''),
       note: String(v[6] || ''), source: String(v[7] || ''),
       createdAt: v[8] instanceof Date ? Utilities.formatDate(v[8], TZ, 'yyyy-MM-dd HH:mm:ss') : String(v[8] || ''),
-      updatedAt: Number(v[9]) || 0
+      project: String(v[9] || '').trim(),
+      updatedAt: Number(v[10]) || 0
     }),
     clean: r => {
       const it = normalizeItem_(Object.assign({}, r, { type: 'expense' }));
@@ -537,6 +554,8 @@ function getTab_(name) {
   }
   // 1.19：貸款分頁在「備註」後多了「誰在繳」，舊分頁先插入一欄讓舊資料對齊
   if (name === 'loans' && sh.getLastColumn() >= 16 && sh.getRange(1, 16).getValue() === '更新時間') sh.insertColumnsBefore(16, 1);
+  // 1.30：記帳分頁在「建立時間」後多了「專案」，舊分頁先插入一欄讓舊資料對齊
+  if (name === 'expenses' && sh.getLastColumn() >= 10 && sh.getRange(1, 10).getValue() === '更新時間') sh.insertColumnsBefore(10, 1);
   const width = c.headers.length;
   const cur = sh.getRange(1, 1, 1, width).getValues()[0];
   if (cur.join('|') !== c.headers.join('|')) {

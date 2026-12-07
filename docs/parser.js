@@ -297,6 +297,15 @@
     let t = seg.trim();
     if (!t) return null;
 
+    // 抽離 #專案 標籤（例如「#日本旅遊 拉麵 350」或「拉麵 350 #日本2026」），避免標籤內數字被誤判成金額
+    let project = '';
+    const projM = t.match(/#([^\s#,，、;；。]{1,20})/);
+    if (projM) {
+      project = projM[1].trim().slice(0, 20);
+      t = t.replace(projM[0], ' ').replace(/\s+/g, ' ').trim();
+      if (!t) return null;
+    }
+
     const times = findTimes(t);
     let rest = t;
     times.forEach(x => { rest = rest.replace(x.text, ' '); });
@@ -375,7 +384,7 @@
       return {
         item: {
           type: 'expense', kind: kind, amount: amt.value, category: pickCategory(t, kind, ctx.cats, ctx.learned),
-          payment: pickPayment(t, ctx.payments, defaultPayment), date: date, note: note
+          payment: pickPayment(t, ctx.payments, defaultPayment), date: date, note: note, project: project
         },
         suspect: suspect
       };
@@ -439,6 +448,7 @@
     }
     if (merged.length < 2) return [seg];
     const allHaveTextAndAmt = merged.every(chunk => {
+      if (/^#/.test(chunk.trim())) return false;
       if (findTimes(chunk).length) return false;
       const dh = findDate(chunk, now);
       const body = dh ? chunk.replace(dh.text, ' ') : chunk;

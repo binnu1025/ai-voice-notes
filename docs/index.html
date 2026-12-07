@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#f3efe9">
   <title>語音記事</title>
-  <link rel="manifest" href="manifest.webmanifest?v=39">
-  <link rel="icon" href="icons/cat-app-192.png?v=39">
-  <link rel="apple-touch-icon" href="icons/cat-app-192.png?v=39">
+  <link rel="manifest" href="manifest.webmanifest?v=40">
+  <link rel="icon" href="icons/cat-app-192.png?v=40">
+  <link rel="apple-touch-icon" href="icons/cat-app-192.png?v=40">
   <link rel="preload" as="image" href="icons/cat-listen.jpg?v=35">
-  <link rel="stylesheet" href="style.css?v=39">
+  <link rel="stylesheet" href="style.css?v=40">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -27,6 +27,7 @@
       <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
       <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
       <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z"/><circle cx="12" cy="10" r="2.3"/></symbol>
+      <symbol id="i-tag" viewBox="0 0 24 24"><path d="M20 13.2 13.2 20a2 2 0 0 1-2.8 0L4 13.6V4h9.6L20 10.4a2 2 0 0 1 0 2.8z"/><circle cx="8.5" cy="8.5" r="1.3"/></symbol>
       <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M17 3l3 3-3 3"/><path d="M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3"/><path d="M20 13v2a3 3 0 0 1-3 3H4"/></symbol>
       <symbol id="i-c-food" viewBox="0 0 24 24"><path d="M5 12h14a7 7 0 0 1-14 0z"/><path d="M6.5 9.5 7.5 6l2.5 2.2h4L16.5 6l1 3.5"/><circle cx="10" cy="14" r=".7"/><circle cx="14" cy="14" r=".7"/></symbol>
       <symbol id="i-c-coffee" viewBox="0 0 24 24"><path d="M5 9.5h11v4.5a5 5 0 0 1-10 0z"/><path d="M16 10.5h1.5a2.3 2.3 0 0 1 0 4.6H16M6.5 7.5 7.5 4.5 9.5 6.5M14.5 7.5 13.5 4.5 11.5 6.5"/></symbol>
@@ -184,11 +185,17 @@
         <svg class="chev"><use href="#i-right"/></svg>
       </button>
 
+      <button id="projectsCard" class="link-card" data-goto="projects">
+        <span class="link-ico"><svg><use href="#i-tag"/></svg></span>
+        <span class="main"><span class="t">專案記帳</span><span class="sub" id="projectsSummary">旅遊、搬家、活動獨立統計</span></span>
+        <svg class="chev"><use href="#i-right"/></svg>
+      </button>
+
       <div class="segmented three" id="ledgerTabs">
         <button data-ltab="list" class="active">明細</button><button data-ltab="cat">分類</button><button data-ltab="trend">走勢</button>
       </div>
       <div class="search-row" id="ledgerSearchRow">
-        <input id="ledgerSearch" type="search" placeholder="搜尋說明、分類、付款方式…">
+        <input id="ledgerSearch" type="search" placeholder="搜尋說明、分類、付款方式、專案…">
         <button id="ledgerSearchClear" class="search-clear" type="button" aria-label="清除搜尋" hidden>×</button>
       </div>
       <div id="ledgerFilter"></div>
@@ -220,6 +227,15 @@
       <div id="subsList"></div>
     </section>
 
+    <!-- 專案記帳 -->
+    <section id="view-projects" class="view">
+      <div class="proj-topbar">
+        <button id="projectsBack" class="text-btn back" type="button"><svg><use href="#i-left"/></svg><span id="projectsBackLabel">返回</span></button>
+        <button id="addProjectBtn" class="btn small primary" type="button"><svg><use href="#i-plus"/></svg>新增專案</button>
+      </div>
+      <div id="projectsBody"></div>
+    </section>
+
     <!-- 橘貓收支報表 -->
     <section id="view-report" class="view">
       <button id="reportBack" class="text-btn back" type="button"><svg><use href="#i-left"/></svg>返回</button>
@@ -237,6 +253,9 @@
           <label class="todo-field"><span>開始日期</span><input id="repFrom" type="date"></label>
           <span class="rep-tilde">～</span>
           <label class="todo-field"><span>結束日期</span><input id="repTo" type="date"></label>
+        </div>
+        <div class="rep-proj-row">
+          <label class="todo-field"><span>篩選專案</span><select id="repProject"><option value="">全部記帳</option></select></label>
         </div>
         <div class="rep-actions">
           <button id="repExportImg" class="btn accent block-half" type="button">📸 輸出報表圖片</button>
@@ -472,6 +491,7 @@
         <label class="sf"><svg><use href="#i-note"/></svg><input id="sheetNote" maxlength="60" placeholder="說明（選填），例如：午餐牛肉麵"></label>
         <label class="sf"><svg><use href="#i-cal"/></svg><input id="sheetDate" type="date"></label>
         <div class="sf"><svg><use href="#i-wallet"/></svg><div id="sheetPay" class="pay-chips"></div></div>
+        <div class="sf sf-top"><svg><use href="#i-tag"/></svg><div id="sheetProj" class="pay-chips proj-chips"></div></div>
       </div>
       <button class="btn block danger" id="sheetDelete" hidden>刪除這筆</button>
     </div>
@@ -625,7 +645,7 @@
     </div>
   </div>
 
-  <script src="parser.js?v=39"></script>
-  <script src="app.js?v=39"></script>
+  <script src="parser.js?v=40"></script>
+  <script src="app.js?v=40"></script>
 </body>
 </html>

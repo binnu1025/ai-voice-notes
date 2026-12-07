@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.29';
+const APP_VERSION = '1.30';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -56,6 +56,25 @@ const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(
 const daysInMonth = (y, m) => new Date(y, m, 0).getDate();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const defaultPayment = () => { const p = LS.get('defaultPayment', '現金'); return PAYMENTS.indexOf(p) >= 0 ? p : '現金'; };
+const cleanProject = s => String(s || '').replace(/^#+/, '').trim().slice(0, 20);
+function allProjects() {
+  const out = [];
+  const add = s => { s = cleanProject(s); if (s && out.indexOf(s) < 0) out.push(s); };
+  (LS.get('projects', []) || []).forEach(add);
+  DB.expenses.forEach(e => { if (e.project) add(e.project); });
+  return out;
+}
+function ensureProject(name) {
+  name = cleanProject(name);
+  if (!name) return '';
+  const list = (LS.get('projects', []) || []).map(cleanProject).filter(Boolean);
+  if (list.indexOf(name) < 0) {
+    list.push(name);
+    LS.set('projects', list.slice(0, 30));
+    savePrefs();
+  }
+  return name;
+}
 
 let toastTimer;
 function toast(msg, ms) {
@@ -235,7 +254,7 @@ function demoApi(action, p) {
     case 'subReminder': return { calendarId: '' };
     case 'categories': return categories;
     case 'setCategories': return p.categories;
-    case 'prefs': return { budget: Number(LS.get('budget', 0)) || 0, defaultPayment: defaultPayment() };
+    case 'prefs': return { budget: Number(LS.get('budget', 0)) || 0, defaultPayment: defaultPayment(), projects: LS.get('projects', []) };
     case 'setPrefs': return p.prefs;
   }
   throw new Error('試用模式不支援這個功能，請先到設定頁連線');
@@ -303,11 +322,14 @@ function changed() { persist(); updateBadge(); scheduleSync(); }
 
 /* ---------- 記帳 ---------- */
 function addExpense(it, source, id) {
+  const project = cleanProject(it.project);
   const rec = {
     id: id || uid('E'), date: it.date || today(), kind: it.kind === '收入' ? '收入' : '支出', amount: Math.abs(Number(it.amount)) || 0,
     category: it.category || firstCat(it.kind), payment: it.payment || defaultPayment(), note: it.note || '', source: source || '',
+    project: project,
     createdAt: nowStamp(), updatedAt: Date.now()
   };
+  if (project) ensureProject(project);
   DB.expenses.push(rec);
   queueUp('expenses', rec);
   return rec;
@@ -315,7 +337,12 @@ function addExpense(it, source, id) {
 function updateExpense(id, fields) {
   const rec = DB.expenses.find(e => e.id === id);
   if (!rec) return;
-  Object.assign(rec, fields, { updatedAt: Date.now() });
+  const patch = Object.assign({}, fields);
+  if ('project' in patch) {
+    patch.project = cleanProject(patch.project);
+    if (patch.project) ensureProject(patch.project);
+  }
+  Object.assign(rec, patch, { updatedAt: Date.now() });
   queueUp('expenses', rec);
 }
 function deleteExpense(id) {
@@ -539,7 +566,7 @@ const loadErr = e => e instanceof NetworkError ? '離線中，無法讀取'
 
 /* ================= 分頁 ================= */
 let currentView = 'home';
-const TITLES = { home: '語音記事', ledger: '收支總覽', subs: '固定支出／訂閱', report: '橘貓收支報表', loans: '私密備忘', notes: '記事', settings: '設定' };
+const TITLES = { home: '語音記事', ledger: '收支總覽', subs: '固定支出／訂閱', projects: '專案記帳', report: '橘貓收支報表', loans: '私密備忘', notes: '記事', settings: '設定' };
 let loansFrom = 'settings';
 let reportFrom = 'home';
 const VAULT_HASH = '9b7e92bf421296a587386557ad9af72930be8efc3a418a0da68a4359a2288bc3';
@@ -569,11 +596,12 @@ function showView(v) {
   document.querySelectorAll('.view').forEach(el => el.classList.toggle('active', el.id === 'view-' + v));
   if (v === 'loans' && currentViewPrev !== 'loans') loansFrom = currentViewPrev;
   if (v === 'report' && currentViewPrev !== 'report') reportFrom = currentViewPrev;
-  const tab = v === 'subs' ? 'ledger' : (v === 'loans' || v === 'report') ? '' : v;
+  const tab = (v === 'subs' || v === 'projects') ? 'ledger' : (v === 'loans' || v === 'report') ? '' : v;
   document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.view === tab));
   $('#title').textContent = TITLES[v];
   if (v === 'ledger') renderLedger();
   if (v === 'subs') renderSubs();
+  if (v === 'projects') renderProjects();
   if (v === 'report') renderReport();
   if (v === 'loans') renderLoans();
   if (v === 'notes') { if (noteSeg === 'cal') loadCalendar(); else loadTodos(); }
@@ -827,7 +855,7 @@ function buildPrompt(text, isAudio) {
     '現在時間：' + today() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + '（星期' + WEEK[d.getDay()] + '，台灣時區）。',
     '',
     '輸出格式：{"transcript":"' + (isAudio ? '錄音的逐字稿（繁體中文）' : '') + '","items":[...],"message":"無法解析或缺少必要資訊（例如沒講金額）時給使用者的簡短說明，否則空字串"}',
-    '記帳：{"type":"expense","kind":"支出或收入","amount":數字,"category":"分類","payment":"付款方式","date":"YYYY-MM-DD","note":"簡短說明"}',
+    '記帳：{"type":"expense","kind":"支出或收入","amount":數字,"category":"分類","payment":"付款方式","date":"YYYY-MM-DD","note":"簡短說明","project":"專案名稱或空字串"}',
     '行程：{"type":"event","title":"標題","date":"YYYY-MM-DD","allDay":true或false,"start":"HH:mm","end":"HH:mm","location":"地點或空字串","reminderMinutes":數字或null,"note":"補充或空字串"}',
     '待辦：{"type":"todo","title":"要做的事","due":"YYYY-MM-DD 或空字串","dueTime":"HH:mm 或空字串","note":"補充或空字串"}',
     '訂閱：{"type":"subscription","name":"名稱","amount":數字,"cycle":"月或年","day":扣款日1到31,"month":年繳的月份1到12或null,"category":"支出分類","payment":"付款方式"}',
@@ -835,6 +863,7 @@ function buildPrompt(text, isAudio) {
     '規則：',
     '- 支出分類只能是：' + cats.expense.join('、') + '；收入分類只能是：' + cats.income.join('、') + '。選最貼近的一個，真的都不適合才選「其他」。',
     '- 付款方式只能是：' + PAYMENTS.join('、') + '。記帳沒提到填「' + defPay + '」，訂閱沒提到填「信用卡」。提到刷卡填信用卡，提到 Line Pay、街口、Apple Pay、悠遊卡等填行動支付。',
+    '- 專案（project）：有提到 #標籤 或明確專案名稱時填入（去掉 #），否則填空字串' + (allProjects().length ? '；現有專案：' + allProjects().join('、') : '') + '。',
     '- 金額轉成阿拉伯數字，例如「一百五」= 150、「兩千三」= 2300、「1.2萬」= 12000。',
     '- 相對日期換算成 YYYY-MM-DD：「昨天」「後天」「週五」「下週三」（下週三指下一週的星期三）。',
     '- 「下午兩點」= 14:00，「晚上七點半」= 19:30。',
@@ -857,7 +886,8 @@ function normalizeAiItem(it) {
   if (it.type === 'expense') {
     const kind = it.kind === '收入' ? '收入' : '支出';
     return { type: 'expense', kind, amount: Math.abs(Number(it.amount)) || 0, category: fixCat(kind, it.category),
-      payment: PAYMENTS.indexOf(it.payment) >= 0 ? it.payment : defaultPayment(), date, note: String(it.note || '') };
+      payment: PAYMENTS.indexOf(it.payment) >= 0 ? it.payment : defaultPayment(), date, note: String(it.note || ''),
+      project: cleanProject(it.project) };
   }
   if (it.type === 'event') {
     let start = hhmm(it.start), end = hhmm(it.end);
@@ -1164,6 +1194,8 @@ function options(list, val) {
 const f = (k, name, attrs) => 'data-k="' + k + '" data-f="' + name + '"' + (attrs ? ' ' + attrs : '');
 
 function expenseFields(it, k) {
+  const projs = allProjects();
+  if (it.project && projs.indexOf(it.project) < 0) projs.push(it.project);
   return '<div class="grid2">' +
     '<label>類型<select ' + f(k, 'kind') + '>' + options(['支出', '收入'], it.kind) + '</select></label>' +
     '<label>金額<input ' + f(k, 'amount', 'type="number" inputmode="decimal"') + ' value="' + esc(it.amount || '') + '"></label>' +
@@ -1171,7 +1203,10 @@ function expenseFields(it, k) {
     '<label>付款方式<select ' + f(k, 'payment') + '>' + options(PAYMENTS, it.payment) + '</select></label>' +
     '<label>日期<input ' + f(k, 'date', 'type="date"') + ' value="' + esc(it.date) + '"></label>' +
     '<label>說明<input ' + f(k, 'note') + ' value="' + esc(it.note) + '"></label>' +
-    '</div>';
+    '</div>' +
+    (projs.length ? '<label>專案（選填）<select ' + f(k, 'project') + '><option value="">無專案</option>' +
+      projs.map(p => '<option value="' + esc(p) + '"' + (p === (it.project || '') ? ' selected' : '') + '>' + esc(p) + '</option>').join('') +
+      '</select></label>' : '');
 }
 
 function eventFields(it, k) {
@@ -1276,7 +1311,7 @@ function convertDraft(old, label) {
   const date = old.date || old.due || today();
   const title = old.title || old.note || old.name || heardText || '';
   switch (label) {
-    case '記帳': return { type: 'expense', kind: '支出', amount: old.amount || 0, category: otherCat(), payment: old.payment || defaultPayment(), date: date, note: title };
+    case '記帳': return { type: 'expense', kind: '支出', amount: old.amount || 0, category: otherCat(), payment: old.payment || defaultPayment(), date: date, note: title, project: old.project || '' };
     case '行程': return { type: 'event', title: title, date: date, allDay: true, start: '', end: '', location: '', reminderMinutes: null, note: '' };
     case '待辦': return { type: 'todo', title: title, due: old.due || '', dueTime: old.dueTime || '', note: '' };
     default: return { type: 'subscription', name: title, amount: old.amount || 0, cycle: '月', day: new Date().getDate(), month: null, category: otherCat(), payment: '信用卡', remindDays: 0 };
@@ -1932,6 +1967,7 @@ function renderLedger() {
   }
 
   renderSubsSummary();
+  renderProjectsSummary();
   $('#ledgerSearchRow').hidden = ledgerTab !== 'list';
   $('#ledgerFilter').innerHTML = ledgerCat && ledgerTab === 'list'
     ? '<button class="filter-chip" id="clearCat">' + catIco(ledgerCat) + '只看「' + esc(ledgerCat) + '」<span>✕</span></button>' : '';
@@ -1944,6 +1980,7 @@ function renderLedger() {
         (e.note || '').toLowerCase().includes(ledgerQuery) ||
         (e.category || '').toLowerCase().includes(ledgerQuery) ||
         (e.payment || '').toLowerCase().includes(ledgerQuery) ||
+        (e.project || '').toLowerCase().includes(ledgerQuery) ||
         String(e.amount).includes(ledgerQuery));
     }
     renderLedgerList(filtered);
@@ -1967,7 +2004,7 @@ function renderLedgerList(data) {
       '<div class="day-card">' + list.map(e =>
         '<div class="tx" data-edit="' + esc(e.id) + '">' + brandIco(e.note, e.category) +
         '<div class="main"><div class="t">' + esc(e.note || e.category) + '</div>' +
-        '<div class="sub">' + esc(e.category) + ' · ' + esc(e.payment) + (e.date > today() && String(e.id).startsWith('S-') ? ' · 預計扣款' : '') + (DB.outbox.expenses.up[e.id] ? ' · 待備份' : '') + '</div></div>' +
+        '<div class="sub">' + esc(e.category) + ' · ' + esc(e.payment) + (e.project ? ' <span class="proj-badge">#' + esc(e.project) + '</span>' : '') + (e.date > today() && String(e.id).startsWith('S-') ? ' · 預計扣款' : '') + (DB.outbox.expenses.up[e.id] ? ' · 待備份' : '') + '</div></div>' +
         '<span class="' + (e.kind === '收入' ? 'amt-in">+' : 'amt-out">-') + money(e.amount) + '</span></div>').join('') + '</div>';
   }).join('');
 }
@@ -2123,11 +2160,11 @@ $('#budgetRing').addEventListener('click', async () => {
 });
 
 /* ---------- 記一筆（底部面板） ---------- */
-let sheet = null; // { id, kind, category, payment }
-function openSheet(id) {
+let sheet = null; // { id, kind, category, payment, project }
+function openSheet(id, presetProject) {
   const rec = id ? DB.expenses.find(e => e.id === id) : null;
-  sheet = rec ? { id, kind: rec.kind, category: rec.category, payment: rec.payment }
-    : { id: null, kind: '支出', category: firstCat('支出'), payment: defaultPayment() };
+  sheet = rec ? { id, kind: rec.kind, category: rec.category, payment: rec.payment, project: cleanProject(rec.project) }
+    : { id: null, kind: '支出', category: firstCat('支出'), payment: defaultPayment(), project: cleanProject(presetProject) };
   $('#sheetAmount').value = rec ? rec.amount : '';
   $('#sheetNote').value = rec ? rec.note : '';
   $('#sheetDate').value = rec ? rec.date : (ledgerPeriod === 'day' ? ymd(ledgerDate) : today());
@@ -2148,6 +2185,12 @@ function renderSheet() {
   $('#sheetCats').innerHTML = cats.map(c => '<button class="cat-cell' + (c === sheet.category ? ' active' : '') + '" data-c="' + esc(c) + '">' +
     catIco(c) + '<span>' + esc(c) + '</span></button>').join('');
   $('#sheetPay').innerHTML = PAYMENTS.map(p => '<button class="' + (p === sheet.payment ? 'active' : '') + '" data-p="' + esc(p) + '">' + esc(p) + '</button>').join('');
+  const projs = allProjects();
+  if (sheet.project && projs.indexOf(sheet.project) < 0) projs.push(sheet.project);
+  $('#sheetProj').innerHTML =
+    '<button type="button" class="' + (!sheet.project ? 'active' : '') + '" data-proj="">無專案</button>' +
+    projs.map(p => '<button type="button" class="' + (p === sheet.project ? 'active' : '') + '" data-proj="' + esc(p) + '">#' + esc(p) + '</button>').join('') +
+    '<button type="button" class="proj-add-chip" data-proj-new="1">＋ 新專案</button>';
 }
 $('#addManual').addEventListener('click', () => openSheet(null));
 $('#sheetCancel').addEventListener('click', closeSheet);
@@ -2155,10 +2198,24 @@ $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeS
 $('#sheetKind').addEventListener('click', e => { const b = e.target.closest('[data-kind]'); if (b) { sheet.kind = b.dataset.kind; renderSheet(); } });
 $('#sheetCats').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) { sheet.category = b.dataset.c; renderSheet(); } });
 $('#sheetPay').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) { sheet.payment = b.dataset.p; renderSheet(); } });
+$('#sheetProj').addEventListener('click', async e => {
+  const addB = e.target.closest('[data-proj-new]');
+  if (addB) {
+    const v = await ask({ title: '新增專案', message: '例如：日本旅遊、搬家、養貓開銷', icon: 'tag', ok: '建立', input: { placeholder: '輸入專案名稱（最多 20 字）' } });
+    if (v == null) return;
+    const name = ensureProject(v);
+    if (!name) { toast('請輸入專案名稱'); return; }
+    if (sheet) { sheet.project = name; renderSheet(); }
+    renderProjectsSummary();
+    return;
+  }
+  const b = e.target.closest('[data-proj]');
+  if (b && sheet) { sheet.project = b.dataset.proj; renderSheet(); }
+});
 $('#sheetSave').addEventListener('click', () => {
   const amount = Math.abs(Number($('#sheetAmount').value.replace(/[^\d.]/g, ''))) || 0;
   if (!(amount > 0)) { toast('請輸入金額'); $('#sheetAmount').focus(); return; }
-  const fields = { kind: sheet.kind, amount, category: sheet.category, payment: sheet.payment, date: $('#sheetDate').value || today(), note: $('#sheetNote').value.trim() };
+  const fields = { kind: sheet.kind, amount, category: sheet.category, payment: sheet.payment, date: $('#sheetDate').value || today(), note: $('#sheetNote').value.trim(), project: cleanProject(sheet.project) };
   if (sheet.id) updateExpense(sheet.id, fields); else addExpense(fields, '手動');
   if (fields.note) learnCategory(fields.note, fields.category);
   const wasEdit = !!sheet.id;
@@ -2176,6 +2233,164 @@ document.addEventListener('keydown', e => {
   if (sheet) closeSheet();
   else if (!$('#eventSheet').hidden) closeEventSheet();
   else if (!$('#todoSheet').hidden) closeTodoSheet();
+});
+
+/* ================= 專案記帳頁 ================= */
+let activeProject = null;
+
+function renderProjectsSummary() {
+  const el = $('#projectsSummary');
+  if (!el) return;
+  const list = allProjects();
+  if (!list.length) { el.textContent = '旅遊、搬家、活動獨立統計'; return; }
+  const count = DB.expenses.filter(e => e.project).length;
+  el.textContent = list.length + ' 個專案｜共 ' + count + ' 筆記帳';
+}
+
+function renderProjects() {
+  const list = allProjects();
+  if (activeProject && list.indexOf(activeProject) < 0) activeProject = null;
+  $('#projectsBackLabel').textContent = activeProject ? '所有專案' : '返回';
+  $('#addProjectBtn').hidden = !!activeProject;
+  const body = $('#projectsBody');
+  if (!activeProject) {
+    if (!list.length) {
+      body.innerHTML = emptyHtml('div', '還沒有專案<br>點右上角「新增專案」，或記帳時加上 #日本旅遊');
+      return;
+    }
+    const cards = list.map(name => {
+      const items = DB.expenses.filter(e => e.project === name);
+      const out = items.filter(e => e.kind === '支出').reduce((s, e) => s + e.amount, 0);
+      const inc = items.filter(e => e.kind === '收入').reduce((s, e) => s + e.amount, 0);
+      const dates = items.map(e => e.date).sort();
+      const span = dates.length ? (dates[0] === dates[dates.length - 1] ? dates[0].replace(/-/g, '/') : dates[0].replace(/-/g, '/') + ' – ' + dates[dates.length - 1].replace(/-/g, '/')) : '尚無記帳';
+      return { name, items, out, inc, span, lastDate: dates[dates.length - 1] || '' };
+    }).sort((a, b) => b.lastDate.localeCompare(a.lastDate) || b.out - a.out);
+
+    body.innerHTML =
+      '<p class="hint">每個專案會獨立統計總花費與分類，點進去可看明細、直接記一筆或匯出專案報表。</p>' +
+      cards.map(p =>
+        '<div class="proj-card" data-proj-open="' + esc(p.name) + '">' +
+          '<div class="proj-card-top">' +
+            '<span class="proj-ico">' + icon('tag') + '</span>' +
+            '<div class="proj-card-main">' +
+              '<div class="proj-card-name">#' + esc(p.name) + '</div>' +
+              '<div class="proj-card-sub">' + p.items.length + ' 筆・' + esc(p.span) + '</div>' +
+            '</div>' +
+            '<div class="proj-card-amt"><b>' + money(p.out) + '</b>' + (p.inc ? '<span>收入 +' + money(p.inc) + '</span>' : '') + '</div>' +
+          '</div>' +
+        '</div>'
+      ).join('');
+    return;
+  }
+
+  // 專案詳情
+  const name = activeProject;
+  const items = DB.expenses.filter(e => e.project === name)
+    .sort((a, b) => b.date.localeCompare(a.date) || String(b.createdAt).localeCompare(String(a.createdAt)));
+  const out = items.filter(e => e.kind === '支出');
+  const inc = items.filter(e => e.kind === '收入');
+  const sumOut = out.reduce((s, e) => s + e.amount, 0);
+  const sumIn = inc.reduce((s, e) => s + e.amount, 0);
+  const dates = items.map(e => e.date).sort();
+  const span = dates.length ? (dates[0] === dates[dates.length - 1] ? dates[0].replace(/-/g, '/') : dates[0].replace(/-/g, '/') + ' – ' + dates[dates.length - 1].replace(/-/g, '/')) : '尚無記帳';
+
+  const byCat = {};
+  out.forEach(e => { const c = byCat[e.category] = byCat[e.category] || { n: 0, v: 0 }; c.n++; c.v += e.amount; });
+  const cats = Object.keys(byCat).sort((a, b) => byCat[b].v - byCat[a].v)
+    .map(c => ({ c, n: byCat[c].n, v: byCat[c].v, p: sumOut > 0 ? byCat[c].v / sumOut : 0 }));
+
+  const days = {};
+  items.forEach(e => { (days[e.date] = days[e.date] || []).push(e); });
+  const listHtml = items.length ? Object.keys(days).sort().reverse().map(d => {
+    const ls = days[d], o = ls.filter(e => e.kind === '支出').reduce((s, e) => s + e.amount, 0),
+      i = ls.filter(e => e.kind === '收入').reduce((s, e) => s + e.amount, 0);
+    return '<div class="day-head"><span>' + dayLabel(d) + '</span><span>' +
+      (i ? '<span class="pos">+' + money(i) + '</span>　' : '') + (o ? '支出 ' + money(o) : '') + '</span></div>' +
+      '<div class="day-card">' + ls.map(e =>
+        '<div class="tx" data-edit="' + esc(e.id) + '">' + brandIco(e.note, e.category) +
+        '<div class="main"><div class="t">' + esc(e.note || e.category) + '</div>' +
+        '<div class="sub">' + esc(e.category) + ' · ' + esc(e.payment) + '</div></div>' +
+        '<span class="' + (e.kind === '收入' ? 'amt-in">+' : 'amt-out">-') + money(e.amount) + '</span></div>'
+      ).join('') + '</div>';
+  }).join('') : emptyHtml('div', '這個專案還沒有記帳<br>點上方「＋ 記一筆」開始記錄');
+
+  body.innerHTML =
+    '<div class="hero cat-house">' +
+      '<div class="hero-label">#' + esc(name) + '・' + esc(span) + '</div>' +
+      '<div class="hero-amount">' + money(sumOut) + '</div>' +
+      '<div class="lh-foot"><span>' + (sumIn ? '收入 ' + money(sumIn) + '｜結餘 ' + money(sumIn - sumOut) : '專案總支出') + '</span><span>' + items.length + ' 筆</span></div>' +
+    '</div>' +
+    '<div class="proj-detail-actions">' +
+      '<button class="btn primary" type="button" data-proj-add-tx="1">＋ 記一筆</button>' +
+      '<button class="btn accent" type="button" data-proj-report="1">📊 看報表</button>' +
+      '<button class="btn" type="button" data-proj-rename="1">改名</button>' +
+      '<button class="btn danger" type="button" data-proj-del="1">刪除</button>' +
+    '</div>' +
+    (cats.length ? '<div class="section-head"><h2>分類統計</h2><span class="sub">' + out.length + ' 筆支出</span></div><div class="rank-list">' +
+      cats.map(x =>
+        '<div class="rank">' + catIco(x.c) +
+        '<div class="main"><div class="rank-top"><span class="t">' + esc(x.c) + '</span><span class="sub">' + x.n + ' 筆</span><b>' + money(x.v) + '</b></div>' +
+        '<div class="rank-bar"><i style="width:' + Math.max(x.p * 100, 2).toFixed(1) + '%;background:' + catColor(x.c) + '"></i><span>' + (x.p * 100).toFixed(1) + '%</span></div></div></div>'
+      ).join('') + '</div>' : '') +
+    '<div class="section-head"><h2>專案明細</h2><span class="sub">點項目可編輯</span></div>' +
+    listHtml;
+}
+
+$('#projectsBack').addEventListener('click', () => {
+  if (activeProject) { activeProject = null; renderProjects(); window.scrollTo(0, 0); }
+  else showView('ledger');
+});
+$('#addProjectBtn').addEventListener('click', async () => {
+  const v = await ask({ title: '新增專案', message: '把旅遊、搬家、活動或毛孩開銷獨立分類統計。', icon: 'tag', ok: '建立', input: { placeholder: '例如：日本旅遊' } });
+  if (v == null) return;
+  const name = ensureProject(v);
+  if (!name) { toast('請輸入專案名稱'); return; }
+  activeProject = name;
+  renderProjects();
+  renderProjectsSummary();
+  toast('✅ 已建立專案「#' + name + '」');
+});
+$('#projectsBody').addEventListener('click', async e => {
+  const open = e.target.closest('[data-proj-open]');
+  if (open) { activeProject = open.dataset.projOpen; renderProjects(); window.scrollTo(0, 0); return; }
+  const row = e.target.closest('[data-edit]');
+  if (row) { openSheet(row.dataset.edit); return; }
+  if (e.target.closest('[data-proj-add-tx]') && activeProject) { openSheet(null, activeProject); return; }
+  if (e.target.closest('[data-proj-report]') && activeProject) {
+    repProject = activeProject;
+    const dates = DB.expenses.filter(x => x.project === activeProject).map(x => x.date).sort();
+    if (dates.length) { repPreset = ''; repFrom = dates[0]; repTo = dates[dates.length - 1]; }
+    showView('report');
+    return;
+  }
+  if (e.target.closest('[data-proj-rename]') && activeProject) {
+    const oldName = activeProject;
+    const v = await ask({ title: '重新命名專案', message: '所有標記為 #' + oldName + ' 的記帳都會一起更新。', icon: 'tag', ok: '儲存', input: { value: oldName, placeholder: '輸入新的專案名稱' } });
+    if (v == null) return;
+    const nextName = cleanProject(v);
+    if (!nextName) { toast('請輸入專案名稱'); return; }
+    if (nextName === oldName) return;
+    const list = (LS.get('projects', []) || []).map(cleanProject).filter(x => x && x !== oldName);
+    if (list.indexOf(nextName) < 0) list.push(nextName);
+    LS.set('projects', list.slice(0, 30));
+    DB.expenses.forEach(x => { if (x.project === oldName) updateExpense(x.id, { project: nextName }); });
+    if (repProject === oldName) repProject = nextName;
+    activeProject = nextName;
+    savePrefs(); changed(); renderLocal();
+    toast('✅ 已改名為「#' + nextName + '」');
+    return;
+  }
+  if (e.target.closest('[data-proj-del]') && activeProject) {
+    const oldName = activeProject;
+    if (!await ask({ title: '刪除專案', message: '會移除「#' + oldName + '」專案與所有記帳上的這個標籤，原本的記帳明細都會完整保留。', ok: '刪除', danger: true })) return;
+    LS.set('projects', (LS.get('projects', []) || []).filter(x => cleanProject(x) !== oldName));
+    DB.expenses.forEach(x => { if (x.project === oldName) updateExpense(x.id, { project: '' }); });
+    if (repProject === oldName) repProject = '';
+    activeProject = null;
+    savePrefs(); changed(); renderLocal();
+    toast('已刪除專案「#' + oldName + '」');
+  }
 });
 
 /* ================= 訂閱頁 ================= */
@@ -2696,7 +2911,7 @@ $('#view-loans').addEventListener('click', async e => {
 async function savePrefs() {
   if (isDemo()) return;
   try {
-    await api('setPrefs', { prefs: { budget: Number(LS.get('budget', 0)) || 0, defaultPayment: defaultPayment() } });
+    await api('setPrefs', { prefs: { budget: Number(LS.get('budget', 0)) || 0, defaultPayment: defaultPayment(), projects: LS.get('projects', []) } });
   } catch (e) { /* 離線或後端尚未升級時靜默略過 */ }
 }
 async function syncPrefs() {
@@ -2706,8 +2921,14 @@ async function syncPrefs() {
     if (p && typeof p === 'object') {
       if (isFinite(Number(p.budget))) LS.set('budget', Math.max(0, Math.round(Number(p.budget))));
       if (PAYMENTS.indexOf(p.defaultPayment) >= 0) LS.set('defaultPayment', p.defaultPayment);
+      if (Array.isArray(p.projects)) {
+        const merged = [];
+        p.projects.concat(LS.get('projects', []) || []).forEach(x => { const s = cleanProject(x); if (s && merged.indexOf(s) < 0) merged.push(s); });
+        LS.set('projects', merged.slice(0, 30));
+      }
       if (currentView === 'settings') document.querySelectorAll('[data-defpay]').forEach(b => b.classList.toggle('active', b.dataset.defpay === defaultPayment()));
       if (currentView === 'ledger') renderLedger();
+      if (currentView === 'projects') renderProjects();
     }
   } catch (e) { /* 離線或舊版後端 */ }
 }
@@ -2957,6 +3178,7 @@ $('#view-settings').addEventListener('click', async e => {
 /* ================= 橘貓收支報表 ================= */
 let repPreset = 'thisMonth';
 let repFrom = '', repTo = '';
+let repProject = '';
 let repTrendBuckets = [];
 let repPngBlob = null, repPngUrl = '', repPngName = '';
 
@@ -2973,10 +3195,12 @@ function reportPresetRange(p) {
   return [y + '-' + pad(m) + '-01', y + '-' + pad(m) + '-' + pad(daysInMonth(y, m))];
 }
 
-function buildReportStats(from, to) {
+function buildReportStats(from, to, project) {
   if (from > to) { const tmp = from; from = to; to = tmp; }
+  const proj = cleanProject(project);
   const days = Math.max(1, Math.round((new Date(to + 'T00:00:00') - new Date(from + 'T00:00:00')) / 864e5) + 1);
-  const data = expensesBetween(from, to);
+  const byProj = list => proj ? list.filter(e => e.project === proj) : list;
+  const data = byProj(expensesBetween(from, to));
   const out = data.filter(e => e.kind === '支出'), inc = data.filter(e => e.kind === '收入');
   const sumOut = out.reduce((s, e) => s + e.amount, 0), sumIn = inc.reduce((s, e) => s + e.amount, 0);
   const balance = sumIn - sumOut;
@@ -2985,7 +3209,7 @@ function buildReportStats(from, to) {
 
   // 等長前期對比
   const prevFrom = addDays(from, -days), prevTo = addDays(from, -1);
-  const prevOut = expensesBetween(prevFrom, prevTo).filter(e => e.kind === '支出').reduce((s, e) => s + e.amount, 0);
+  const prevOut = byProj(expensesBetween(prevFrom, prevTo)).filter(e => e.kind === '支出').reduce((s, e) => s + e.amount, 0);
   const diffOut = sumOut - prevOut;
   const diffPct = prevOut > 0 ? Math.round(diffOut / prevOut * 100) : null;
 
@@ -3039,21 +3263,28 @@ function buildReportStats(from, to) {
   else if (balance < 0 && sumIn > 0) { mood = 'sweat'; comment = '喵嗚！支出比收入多了 ' + money(-balance) + '，接下來一起稍微省一點喔～'; }
   else if (saveRate != null && saveRate >= 30) { mood = 'happy'; comment = '超棒的！這段期間存下了 ' + saveRate + '%，橘貓給你大大的讚！'; }
 
-  return { from, to, days, data, out, inc, sumOut, sumIn, balance, saveRate, dailyAvg, prevOut, diffOut, diffPct, cats, pays, top5, buckets, unit, mood, comment };
+  return { from, to, project: proj, days, data, out, inc, sumOut, sumIn, balance, saveRate, dailyAvg, prevOut, diffOut, diffPct, cats, pays, top5, buckets, unit, mood, comment };
 }
 
 function renderReport() {
   if (!repFrom || !repTo) { const r = reportPresetRange(repPreset); repFrom = r[0]; repTo = r[1]; }
   $('#repFrom').value = repFrom;
   $('#repTo').value = repTo;
+  const projs = allProjects();
+  if (repProject && projs.indexOf(repProject) < 0) repProject = '';
+  const sel = $('#repProject');
+  if (sel) {
+    sel.innerHTML = '<option value="">全部記帳</option>' + projs.map(p => '<option value="' + esc(p) + '"' + (p === repProject ? ' selected' : '') + '>#' + esc(p) + '</option>').join('');
+    sel.value = repProject;
+  }
   document.querySelectorAll('#repPresets button').forEach(b => b.classList.toggle('active', b.dataset.preset === repPreset));
 
-  const s = buildReportStats(repFrom, repTo);
+  const s = buildReportStats(repFrom, repTo, repProject);
   repTrendBuckets = s.buckets;
   const body = $('#reportBody');
 
   if (!s.data.length) {
-    body.innerHTML = emptyHtml('div', s.from + ' ～ ' + s.to + '<br>這段期間還沒有記帳紀錄');
+    body.innerHTML = emptyHtml('div', s.from + ' ～ ' + s.to + (s.project ? '（#' + esc(s.project) + '）' : '') + '<br>這段期間還沒有記帳紀錄');
     return;
   }
 
@@ -3092,7 +3323,7 @@ function renderReport() {
         '<path d="M100 14 L93 17 M103 20 L96 22" stroke="#b55d24" stroke-width="2" stroke-linecap="round"/>' +
       '</svg>' +
       '<div class="cat-window"><img src="' + (CAT_MOODS[s.mood] || CAT_MOODS.happy) + '" class="hero-mascot" alt=""></div>' +
-      '<div class="hero-label">' + esc(s.from.replace(/-/g, '/')) + ' – ' + esc(s.to.replace(/-/g, '/')) + '（' + s.days + ' 天）</div>' +
+      '<div class="hero-label">' + (s.project ? '#' + esc(s.project) + '・' : '') + esc(s.from.replace(/-/g, '/')) + ' – ' + esc(s.to.replace(/-/g, '/')) + '（' + s.days + ' 天）</div>' +
       '<div class="hero-amount">' + money(s.sumOut) + '</div>' +
       diffHtml +
       '<div class="rep-kpi-grid">' +
@@ -3186,7 +3417,7 @@ function drawPaw(ctx, x, y, sc, alpha) {
 }
 
 async function exportReportImage() {
-  const s = buildReportStats(repFrom, repTo);
+  const s = buildReportStats(repFrom, repTo, repProject);
   if (!s.data.length) { toast('這段期間沒有記帳資料可匯出'); return; }
   const btn = $('#repExportImg');
   btn.disabled = true; btn.textContent = '繪製報表中…';
@@ -3264,7 +3495,7 @@ async function exportReportImage() {
 
     // 標題與日期區間
     ctx.fillStyle = '#e6cdb6'; ctx.font = '600 22px ' + FONT;
-    ctx.fillText('橘貓收支報表', padX + 36, y + 54);
+    ctx.fillText('橘貓收支報表' + (s.project ? '・#' + s.project : ''), padX + 36, y + 54);
     ctx.fillStyle = '#c9b7a6'; ctx.font = '500 20px ' + FONT;
     ctx.fillText(s.from.replace(/-/g, '/') + ' – ' + s.to.replace(/-/g, '/') + '（共 ' + s.days + ' 天）', padX + 36, y + 88);
 
@@ -3456,7 +3687,7 @@ async function exportReportImage() {
     if (repPngUrl) URL.revokeObjectURL(repPngUrl);
     repPngBlob = blob;
     repPngUrl = URL.createObjectURL(blob);
-    repPngName = '橘貓收支報表_' + s.from + '_' + s.to + '.png';
+    repPngName = '橘貓收支報表' + (s.project ? '_' + s.project : '') + '_' + s.from + '_' + s.to + '.png';
     $('#repPrevImg').src = repPngUrl;
     $('#reportPreview').hidden = false;
     document.body.classList.add('sheet-open');
@@ -3507,6 +3738,10 @@ $('#repPresets').addEventListener('click', e => {
   repTo = $('#repTo').value || repFrom;
   renderReport();
 }));
+$('#repProject').addEventListener('change', () => {
+  repProject = $('#repProject').value;
+  renderReport();
+});
 $('#reportBody').addEventListener('click', e => {
   const bar = e.target.closest('[data-rep-bar]');
   if (bar) {
@@ -3530,10 +3765,10 @@ $('#repPrevSave').addEventListener('click', shareReportPng);
 $('#repPrevShare').addEventListener('click', shareReportPng);
 $('#repPrevDown').addEventListener('click', downloadReportPng);
 $('#repCopyText').addEventListener('click', async () => {
-  const s = buildReportStats(repFrom, repTo);
+  const s = buildReportStats(repFrom, repTo, repProject);
   if (!s.data.length) { toast('這段期間沒有記帳資料'); return; }
   const lines = [
-    '🐱 橘貓收支報表（' + s.from + ' ～ ' + s.to + '，共 ' + s.days + ' 天）',
+    '🐱 橘貓收支報表' + (s.project ? '・#' + s.project : '') + '（' + s.from + ' ～ ' + s.to + '，共 ' + s.days + ' 天）',
     '總支出：' + money(s.sumOut) + '｜總收入：' + money(s.sumIn) + '｜淨結餘：' + money(s.balance),
     '日均支出：' + money(s.dailyAvg) + (s.saveRate != null ? '｜儲蓄率：' + s.saveRate + '%' : ''),
     '',
@@ -3547,16 +3782,16 @@ $('#repCopyText').addEventListener('click', async () => {
   catch (e) { toast('無法存取剪貼簿，請改用輸出圖片', 3000); }
 });
 $('#repExportCsv').addEventListener('click', () => {
-  const s = buildReportStats(repFrom, repTo);
+  const s = buildReportStats(repFrom, repTo, repProject);
   if (!s.data.length) { toast('這段期間沒有記帳資料'); return; }
   const cell = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-  const rows = [['日期', '類型', '金額', '分類', '付款方式', '說明']].concat(
-    s.data.map(e => [e.date, e.kind, e.amount, e.category, e.payment, e.note || ''])
+  const rows = [['日期', '類型', '金額', '分類', '付款方式', '專案', '說明']].concat(
+    s.data.map(e => [e.date, e.kind, e.amount, e.category, e.payment, e.project || '', e.note || ''])
   );
   const csv = '\uFEFF' + rows.map(r => r.map(cell).join(',')).join('\r\n');
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   const a = document.createElement('a');
-  a.href = url; a.download = '橘貓收支報表_' + s.from + '_' + s.to + '.csv';
+  a.href = url; a.download = '橘貓收支報表' + (s.project ? '_' + s.project : '') + '_' + s.from + '_' + s.to + '.csv';
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   toast('✅ 已匯出 CSV');
@@ -3567,8 +3802,10 @@ function renderLocal() {
   renderHome();
   if (currentView === 'ledger') renderLedger();
   if (currentView === 'subs') renderSubs();
+  if (currentView === 'projects') renderProjects();
   if (currentView === 'report') renderReport();
   if (currentView === 'loans') renderLoans();
+  renderProjectsSummary();
   renderLoansSummary();
   updateBadge();
 }
@@ -3647,6 +3884,10 @@ function goBack() {
   if (currentView === 'report') { showView(reportFrom || 'home'); return true; }
   if (currentView === 'subs') {
     if (subEditing) { subEditing = null; renderSubs(); } else showView('ledger');
+    return true;
+  }
+  if (currentView === 'projects') {
+    if (activeProject) { activeProject = null; renderProjects(); } else showView('ledger');
     return true;
   }
   if (currentView !== 'home') { showView('home'); return true; }
