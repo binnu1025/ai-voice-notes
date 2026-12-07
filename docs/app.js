@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.26';
+const APP_VERSION = '1.27';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -80,7 +80,7 @@ function ask(o) {
       '<h3>' + esc(o.title) + '</h3>' +
       (o.message ? '<p>' + esc(o.message).replace(/\n/g, '<br>') + '</p>' : '') +
       (o.input ? '<div class="dialog-input">' + (o.input.prefix ? '<span>' + esc(o.input.prefix) + '</span>' : '') +
-        '<input inputmode="' + (o.input.numeric ? 'numeric' : 'text') + '" value="' + esc(o.input.value == null ? '' : o.input.value) + '" placeholder="' + esc(o.input.placeholder || '') + '">' +
+        '<input type="' + (o.input.password ? 'password' : 'text') + '" autocomplete="off" inputmode="' + (o.input.numeric ? 'numeric' : 'text') + '" value="' + esc(o.input.value == null ? '' : o.input.value) + '" placeholder="' + esc(o.input.placeholder || '') + '">' +
         (o.input.suffix ? '<span>' + esc(o.input.suffix) + '</span>' : '') + '</div>' +
         (o.input.hint ? '<div class="dialog-hint">' + esc(o.input.hint) + '</div>' : '') : '') +
       '<div class="dialog-actions"><button class="btn" data-r="0">' + esc(o.cancel || '取消') + '</button>' +
@@ -539,10 +539,31 @@ const loadErr = e => e instanceof NetworkError ? '離線中，無法讀取'
 
 /* ================= 分頁 ================= */
 let currentView = 'home';
-const TITLES = { home: '語音記事', ledger: '收支總覽', subs: '固定支出／訂閱', report: '橘貓收支報表', loans: '貸款與借出', notes: '記事', settings: '設定' };
+const TITLES = { home: '語音記事', ledger: '收支總覽', subs: '固定支出／訂閱', report: '橘貓收支報表', loans: '私密備忘', notes: '記事', settings: '設定' };
 let loansFrom = 'home';
+const VAULT_HASH = '9b7e92bf421296a587386557ad9af72930be8efc3a418a0da68a4359a2288bc3';
+let vaultUnlocked = false;
+async function hashVaultPin(pin) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('vn-vault:' + String(pin || '').trim()));
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+async function openVaultView() {
+  if (!vaultUnlocked) {
+    const v = await ask({
+      title: '私密備忘', message: '請輸入密碼以開啟內容', icon: 'lock', ok: '解鎖',
+      input: { password: true, numeric: true, placeholder: '輸入密碼' }
+    });
+    if (v == null) return;
+    const h = await hashVaultPin(v);
+    if (h !== VAULT_HASH) { toast('密碼錯誤'); return; }
+    vaultUnlocked = true;
+  }
+  showView('loans');
+}
 function showView(v) {
+  if (v === 'loans' && !vaultUnlocked) { openVaultView(); return; }
   const currentViewPrev = currentView;
+  if (currentViewPrev === 'loans' && v !== 'loans') vaultUnlocked = false; // 離開私密頁自動上鎖
   currentView = v;
   document.querySelectorAll('.view').forEach(el => el.classList.toggle('active', el.id === 'view-' + v));
   if (v === 'loans' && currentViewPrev !== 'loans') loansFrom = currentViewPrev;
@@ -3559,7 +3580,11 @@ window.addEventListener('online', () => { syncNow(); flushPending(); });
 window.addEventListener('pagehide', () => persist(true));
 let lastVisibleSync = 0;
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { persist(true); return; }
+  if (document.hidden) {
+    persist(true);
+    if (vaultUnlocked) { vaultUnlocked = false; if (currentView === 'loans') showView('home'); }
+    return;
+  }
   warmBackend();
   generateSubCharges();
   renderLocal();
