@@ -16,8 +16,16 @@ const EXPENSE_CATS = ['餐飲', '交通', '購物', '娛樂', '居家', '醫療'
 const INCOME_CATS = ['薪水', '獎金', '其他收入'];
 const PAYMENTS = ['現金', '信用卡', '行動支付'];
 const APP_MARK = '🎤 語音記事建立';
-const DEFAULT_MODEL = 'gemini-2.5-flash';
-const FAST_MODEL = 'gemini-2.5-flash-lite'; // 快速模式：輕量模型，回應快很多
+const DEFAULT_MODEL = 'gemini-3.8-flash';
+const FAST_MODEL = 'gemini-3.5-flash-lite'; // 快速模式：輕量模型，回應快很多
+const DEPRECATED_MODEL_RE = /^gemini-(1\.|2\.0|2\.5)/i;
+
+/** 濾除已停用的舊版模型（1.x / 2.0 / 2.5）或空值，自動改用目前預設模型 */
+function resolveModel_(m, fallback) {
+  const s = String(m || '').trim();
+  if (!s || DEPRECATED_MODEL_RE.test(s)) return fallback || DEFAULT_MODEL;
+  return s;
+}
 
 /* ========== 第一次設定：在 Apps Script 編輯器中執行一次 ========== */
 
@@ -103,7 +111,7 @@ function withLock_(fn) {
 }
 
 function aiConfig_() {
-  const model = PROPS.getProperty('GEMINI_MODEL') || DEFAULT_MODEL;
+  const model = resolveModel_(PROPS.getProperty('GEMINI_MODEL'), DEFAULT_MODEL);
   return {
     key: PROPS.getProperty('GEMINI_API_KEY') || '', model: model, fastModel: FAST_MODEL,
     think: { [model]: PROPS.getProperty('THINK_CFG_' + model) || '', [FAST_MODEL]: PROPS.getProperty('THINK_CFG_' + FAST_MODEL) || '' }
@@ -112,8 +120,8 @@ function aiConfig_() {
 
 function setKey_(key, model) {
   if (key) PROPS.setProperty('GEMINI_API_KEY', String(key).trim());
-  if (model) PROPS.setProperty('GEMINI_MODEL', String(model).trim());
-  return { hasKey: !!PROPS.getProperty('GEMINI_API_KEY'), model: PROPS.getProperty('GEMINI_MODEL') || DEFAULT_MODEL };
+  if (model) PROPS.setProperty('GEMINI_MODEL', resolveModel_(model, DEFAULT_MODEL));
+  return { hasKey: !!PROPS.getProperty('GEMINI_API_KEY'), model: resolveModel_(PROPS.getProperty('GEMINI_MODEL'), DEFAULT_MODEL) };
 }
 
 /* ========== Gemini 解析 ========== */
@@ -125,7 +133,7 @@ function parse_(text, audio, mimeType, speed) {
   if (!text && !audio) throw new Error('沒有收到內容');
   const key = PROPS.getProperty('GEMINI_API_KEY');
   if (!key) throw new Error('尚未設定 Gemini 金鑰，請到設定頁填入');
-  const mainModel = PROPS.getProperty('GEMINI_MODEL') || DEFAULT_MODEL;
+  const mainModel = resolveModel_(PROPS.getProperty('GEMINI_MODEL'), DEFAULT_MODEL);
   const cats = getCategories_();
 
   const now = new Date();
@@ -174,7 +182,7 @@ function parse_(text, audio, mimeType, speed) {
     };
     const cfgKey = 'THINK_CFG_' + model;
     let known = PROPS.getProperty(cfgKey);
-    const allModes = ['budget', 'level', 'none'];
+    const allModes = ['level', 'none', 'budget'];
     const order = known ? [known].concat(allModes.filter(m => m !== known)) : allModes;
     let res, mode;
     for (let i = 0; i < order.length; i++) {
@@ -208,9 +216,11 @@ function parse_(text, audio, mimeType, speed) {
   };
 
   const t0 = Date.now();
-  // 免費額度每個模型分開算：一個用完（429）就換另一個，並跳過今日已用完的模型
-  let order = speed === 'accurate' ? [mainModel, FAST_MODEL] : [FAST_MODEL, mainModel];
-  order = order.filter((m, i) => order.indexOf(m) === i);
+  // 免費額度每個模型分開算：一個用完（429）或找不到（404）就換下一個，並跳過今日已用完的模型
+  let order = speed === 'accurate'
+    ? [mainModel, FAST_MODEL, 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.6-flash']
+    : [FAST_MODEL, mainModel, 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
+  order = order.filter((m, i) => m && order.indexOf(m) === i);
   const nowMs = Date.now();
   const avail = order.filter(m => {
     const until = Number(PROPS.getProperty('QUOTA_OUT_' + m)) || 0;
@@ -221,10 +231,12 @@ function parse_(text, audio, mimeType, speed) {
   let r, got = null;
   for (let i = 0; i < avail.length; i++) {
     r = callModel(avail[i]);
-    if (r.res.getResponseCode() === 429) {
+    const code = r.res.getResponseCode();
+    if (code === 429) {
       if (/PerDay/i.test(r.res.getContentText())) PROPS.setProperty('QUOTA_OUT_' + r.model, String(nextQuotaReset_()));
       if (i < avail.length - 1) continue;
     }
+    if (code === 404 && i < avail.length - 1) continue;
     check(r);
     got = readItems(r);
     if (!got) throw new Error('Gemini 回傳格式無法解讀，請再說一次');

@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.28';
+const APP_VERSION = '1.29';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -795,11 +795,24 @@ function bumpAiCount() {
   if (el) el.textContent = '今日已用 AI：' + next.count + ' 次';
 }
 
+const DEFAULT_AI_FAST = 'gemini-3.5-flash-lite';
+const DEFAULT_AI_MAIN = 'gemini-3.8-flash';
+const AI_FALLBACKS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
+function cleanModelName(m, dflt) {
+  const s = String(m || '').trim();
+  if (!s || /^gemini-(1\.|2\.0|2\.5)/i.test(s)) return dflt;
+  return s;
+}
+
 async function loadAiConfig() {
   if (isDemo()) return null;
   try {
     const c = await api('aiConfig');
-    aiCfg = c && c.key ? Object.assign({}, c, { think: Object.assign({}, (aiCfg && aiCfg.think) || {}, c.think) }) : null;
+    aiCfg = c && c.key ? Object.assign({}, c, {
+      model: cleanModelName(c.model, DEFAULT_AI_MAIN),
+      fastModel: cleanModelName(c.fastModel, DEFAULT_AI_FAST),
+      think: Object.assign({}, (aiCfg && aiCfg.think) || {}, c.think)
+    }) : null;
     LS.set('ai', aiCfg);
   } catch (e) { /* 後端舊版或離線：維持原本設定 */ }
   return aiCfg;
@@ -897,7 +910,7 @@ const THINK = { budget: { thinkingBudget: 0 }, level: { thinkingLevel: 'minimal'
 /** 串流呼叫一個模型；onText 會收到目前累積的文字 */
 async function streamModel(model, parts, onText) {
   const known = aiCfg.think && aiCfg.think[model];
-  const order = known ? [known].concat(['budget', 'level', 'none'].filter(x => x !== known)) : ['budget', 'level', 'none'];
+  const order = known ? [known].concat(['level', 'none', 'budget'].filter(x => x !== known)) : ['level', 'none', 'budget'];
   for (let i = 0; i < order.length; i++) {
     const gen = { responseMimeType: 'application/json', temperature: 0.1, maxOutputTokens: 1024 };
     if (THINK[order[i]]) gen.thinkingConfig = THINK[order[i]];
@@ -978,8 +991,11 @@ async function directParse(payload) {
     } catch (e) { return null; }
   };
   const t0 = performance.now();
-  const fast = aiCfg.fastModel || aiCfg.model, main = aiCfg.model;
-  let order = LS.get('speed', 'fast') === 'accurate' ? [main, fast] : [fast, main];
+  const fast = cleanModelName(aiCfg.fastModel, DEFAULT_AI_FAST);
+  const main = cleanModelName(aiCfg.model, DEFAULT_AI_MAIN);
+  let order = LS.get('speed', 'fast') === 'accurate'
+    ? [main, fast, ...AI_FALLBACKS]
+    : [fast, main, ...AI_FALLBACKS];
   order = order.filter((m, i) => m && order.indexOf(m) === i);
   const usable = order.filter(quotaOk);
   if (!usable.length) throw new AiError(quotaMsg(), 429);
