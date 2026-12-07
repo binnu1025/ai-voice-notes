@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.27';
+const APP_VERSION = '1.28';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -540,7 +540,8 @@ const loadErr = e => e instanceof NetworkError ? '離線中，無法讀取'
 /* ================= 分頁 ================= */
 let currentView = 'home';
 const TITLES = { home: '語音記事', ledger: '收支總覽', subs: '固定支出／訂閱', report: '橘貓收支報表', loans: '私密備忘', notes: '記事', settings: '設定' };
-let loansFrom = 'home';
+let loansFrom = 'settings';
+let reportFrom = 'home';
 const VAULT_HASH = '9b7e92bf421296a587386557ad9af72930be8efc3a418a0da68a4359a2288bc3';
 let vaultUnlocked = false;
 async function hashVaultPin(pin) {
@@ -567,7 +568,8 @@ function showView(v) {
   currentView = v;
   document.querySelectorAll('.view').forEach(el => el.classList.toggle('active', el.id === 'view-' + v));
   if (v === 'loans' && currentViewPrev !== 'loans') loansFrom = currentViewPrev;
-  const tab = (v === 'subs' || v === 'report') ? 'ledger' : v === 'loans' ? '' : v;
+  if (v === 'report' && currentViewPrev !== 'report') reportFrom = currentViewPrev;
+  const tab = v === 'subs' ? 'ledger' : (v === 'loans' || v === 'report') ? '' : v;
   document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.view === tab));
   $('#title').textContent = TITLES[v];
   if (v === 'ledger') renderLedger();
@@ -3611,7 +3613,8 @@ function closeMenu() { $('#sideMenu').hidden = true; $('#menuScrim').hidden = tr
 $('#menuBtn').addEventListener('click', () => { $('#sideMenu').hidden ? openMenu() : closeMenu(); });
 $('#menuScrim').addEventListener('click', closeMenu);
 document.querySelectorAll('[data-menu]').forEach(b => b.addEventListener('click', () => { closeMenu(); showView(b.dataset.menu); }));
-$('#loansBack').addEventListener('click', () => showView(loansFrom || 'home'));
+$('#loansBack').addEventListener('click', () => showView(loansFrom || 'settings'));
+$('#reportBack').addEventListener('click', () => showView(reportFrom || 'home'));
 
 function goBack() {
   const dlg = [...document.querySelectorAll('.dialog:not(.closing)')].pop();
@@ -3624,8 +3627,8 @@ function goBack() {
   if (!$('#loanSheet').hidden) { closeLoanSheet(); return true; }
   if (!$('#reportPreview').hidden) { closeReportPreview(); return true; }
   if (!$('#sideMenu').hidden) { closeMenu(); return true; }
-  if (currentView === 'loans') { showView(loansFrom || 'home'); return true; }
-  if (currentView === 'report') { showView('ledger'); return true; }
+  if (currentView === 'loans') { showView(loansFrom || 'settings'); return true; }
+  if (currentView === 'report') { showView(reportFrom || 'home'); return true; }
   if (currentView === 'subs') {
     if (subEditing) { subEditing = null; renderSubs(); } else showView('ledger');
     return true;
