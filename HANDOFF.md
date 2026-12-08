@@ -1,7 +1,7 @@
 # 交班手冊：語音記事 PWA
 
 這份手冊寫給接手的 AI 開發工具（例如 Antigravity）或工程師，讀完就能安全地修改與發布。
-最後更新：2026-12-07，目前版本 **1.30**（下一次改前端請升到 **1.31**、`?v=41`、`voice-notes-v41`）。
+最後更新：2026-12-08，目前版本 **1.31**（下一次改前端請升到 **1.32**、`?v=42`、`voice-notes-v42`）。
 
 ---
 
@@ -51,9 +51,9 @@ Google Apps Script 網頁應用程式（backend/Code.js）
 ## 4. ⚠️ 必守規則（違反會出事）
 
 1. **每次改前端都要升版本**，四個地方一起改：
-   - `docs/app.js` 開頭的 `APP_VERSION`（每次 +0.01，例如 1.30 → 1.31）
+   - `docs/app.js` 開頭的 `APP_VERSION`（每次 +0.01，例如 1.31 → 1.32）
    - `docs/index.html` 裡所有 `?v=N`（style.css、parser.js、app.js、manifest.webmanifest）
-   - `docs/sw.js` 的 `CACHE = 'voice-notes-vN'` 和 `SHELL` 裡的 `?v=N`（N 與 index.html 相同，每次 +1，下次為 `41`）
+   - `docs/sw.js` 的 `CACHE = 'voice-notes-vN'` 和 `SHELL` 裡的 `?v=N`（N 與 index.html 相同，每次 +1，下次為 `42`）
    - `README.md` 的「版本紀錄」加一行
    沒同步升版，手機會拿到新 HTML 配舊 CSS／JS（曾發生過）。
 2. **不可使用瀏覽器原生 `confirm()`／`prompt()`／`alert()`**。一律用 `app.js` 的 `ask({ title, message, ok, danger, icon, input })`（回傳 Promise）。

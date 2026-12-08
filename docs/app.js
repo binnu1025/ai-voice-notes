@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.30';
+const APP_VERSION = '1.31';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -1933,24 +1933,53 @@ function renderLedger() {
   $('#mBalance').textContent = money(sumIn - sumOut);
   $('#mCount').textContent = data.length + ' 筆';
 
-  // 預算（每月；看年時乘 12）
+  // 預算（每月；依日／週／月／年自動換算比例與每天可花）
   const budget = Number(LS.get('budget', 0)) || 0;
-  const showBudget = ledgerPeriod === 'month' || ledgerPeriod === 'year';
-  $('#budgetRing').hidden = !showBudget;
+  $('#budgetRing').hidden = false;
   const line = $('#budgetLine');
   const overBanner = $('#ledgerOverBanner');
   let overBudget = false;
-  if (showBudget && budget > 0) {
-    const b = ledgerPeriod === 'year' ? budget * 12 : budget, used = sumOut / b, left = b - sumOut;
+  if (budget > 0) {
+    let b = budget;
+    let labelPrefix = '預算 ';
+    if (ledgerPeriod === 'year') {
+      b = budget * 12;
+      labelPrefix = '年度預算 ';
+    } else if (ledgerPeriod === 'week') {
+      let sum = 0;
+      for (let d = r.from; d <= r.to; d = addDays(d, 1)) {
+        sum += budget / daysInMonth(Number(d.slice(0, 4)), Number(d.slice(5, 7)));
+      }
+      b = Math.round(sum);
+      labelPrefix = isNow ? '本週預算 ' : '單週預算 ';
+    } else if (ledgerPeriod === 'day') {
+      const y = Number(r.from.slice(0, 4)), m = Number(r.from.slice(5, 7));
+      b = Math.round(budget / daysInMonth(y, m));
+      labelPrefix = isNow ? '今日預算 ' : '單日預算 ';
+    }
+    const used = b > 0 ? sumOut / b : 0, left = b - sumOut;
     overBudget = used > 1;
     const C = 2 * Math.PI * 18;
     $('#budgetBar').setAttribute('stroke-dasharray', (Math.min(used, 1) * C).toFixed(1) + ' ' + C.toFixed(1));
     $('#budgetRing').classList.toggle('over', overBudget);
     $('#budgetPct').textContent = Math.round(used * 100) + '%';
-    let txt = '預算 ' + money(b) + '｜' + (left >= 0 ? '剩 <b>' + money(left) + '</b>' : '<b class="over">超支 ' + money(-left) + '</b>');
-    if (ledgerPeriod === 'month' && isNow && left > 0) {
-      const daysLeft = Number(r.to.slice(8)) - new Date().getDate() + 1;
-      txt += '｜每天可花 ' + money(left / daysLeft);
+    let txt = labelPrefix + money(b) + '｜' + (left >= 0 ? '剩 <b>' + money(left) + '</b>' : '<b class="over">超支 ' + money(-left) + '</b>');
+    if (isNow) {
+      if (ledgerPeriod === 'month' && left > 0) {
+        const daysLeft = Number(r.to.slice(8)) - new Date().getDate() + 1;
+        txt += '｜每天可花 ' + money(left / daysLeft);
+      } else if (ledgerPeriod === 'week' && left > 0) {
+        const daysLeft = Math.max(1, Math.round((new Date(r.to + 'T00:00:00') - new Date(today() + 'T00:00:00')) / 864e5) + 1);
+        txt += '｜每天可花 ' + money(left / daysLeft);
+      } else if (ledgerPeriod === 'day') {
+        const curYm = today().slice(0, 7);
+        const mOut = expensesOfMonth(curYm).filter(e => e.kind === '支出').reduce((s, e) => s + e.amount, 0);
+        const mLeft = budget - mOut;
+        const dim = daysInMonth(Number(curYm.slice(0, 4)), Number(curYm.slice(5, 7)));
+        const daysLeft = Math.max(1, dim - new Date().getDate() + 1);
+        if (mLeft > 0) txt += '｜本月每天可花 ' + money(mLeft / daysLeft);
+        else txt += '｜<b class="over">本月已超支 ' + money(-mLeft) + '</b>';
+      }
     }
     line.innerHTML = txt; line.hidden = false;
   } else {
