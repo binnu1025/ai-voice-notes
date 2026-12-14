@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#f3efe9">
   <title>語音記事</title>
-  <link rel="manifest" href="manifest.webmanifest?v=42">
-  <link rel="icon" href="icons/cat-app-192.png?v=42">
-  <link rel="apple-touch-icon" href="icons/cat-app-192.png?v=42">
+  <link rel="manifest" href="manifest.webmanifest?v=43">
+  <link rel="icon" href="icons/cat-app-192.png?v=43">
+  <link rel="apple-touch-icon" href="icons/cat-app-192.png?v=43">
   <link rel="preload" as="image" href="icons/cat-listen.jpg?v=35">
-  <link rel="stylesheet" href="style.css?v=42">
+  <link rel="stylesheet" href="style.css?v=43">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -81,6 +81,11 @@
     <button class="menu-item" data-menu="report">
       <span class="link-ico report-ico"><svg><use href="#i-c-chart"/></svg></span>
       <span class="main"><span class="t">橘貓收支報表</span><span class="sub">自訂時間段・圖表分析・輸出圖片</span></span>
+      <svg class="chev"><use href="#i-right"/></svg>
+    </button>
+    <button class="menu-item" data-menu="projects">
+      <span class="link-ico"><svg><use href="#i-tag"/></svg></span>
+      <span class="main"><span class="t">專案記帳</span><span class="sub" id="projectsSummary">旅遊、搬家、活動獨立統計</span></span>
       <svg class="chev"><use href="#i-right"/></svg>
     </button>
   </div>
@@ -184,12 +189,6 @@
       <button id="subsCard" class="link-card" data-goto="subs">
         <span class="link-ico"><svg><use href="#i-repeat"/></svg></span>
         <span class="main"><span class="t">固定支出／訂閱</span><span class="sub" id="subsSummary">尚未設定</span></span>
-        <svg class="chev"><use href="#i-right"/></svg>
-      </button>
-
-      <button id="projectsCard" class="link-card" data-goto="projects">
-        <span class="link-ico"><svg><use href="#i-tag"/></svg></span>
-        <span class="main"><span class="t">專案記帳</span><span class="sub" id="projectsSummary">旅遊、搬家、活動獨立統計</span></span>
         <svg class="chev"><use href="#i-right"/></svg>
       </button>
 
@@ -743,7 +742,7 @@
     </div>
   </div>
 
-  <script src="parser.js?v=42"></script>
-  <script src="app.js?v=42"></script>
+  <script src="parser.js?v=43"></script>
+  <script src="app.js?v=43"></script>
 </body>
 </html>

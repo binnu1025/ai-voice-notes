@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const APP_VERSION = '1.32';
+const APP_VERSION = '1.33';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
@@ -623,6 +623,7 @@ let currentView = 'home';
 const TITLES = { home: '語音記事', ledger: '收支總覽', subs: '固定支出／訂閱', projects: '專案記帳', transfers: '金流紀錄', report: '橘貓收支報表', loans: '私密備忘', notes: '記事', settings: '設定' };
 let loansFrom = 'settings';
 let reportFrom = 'home';
+let projectsFrom = 'home';
 const VAULT_HASH = '9b7e92bf421296a587386557ad9af72930be8efc3a418a0da68a4359a2288bc3';
 let vaultUnlocked = false;
 async function hashVaultPin(pin) {
@@ -650,7 +651,8 @@ function showView(v) {
   document.querySelectorAll('.view').forEach(el => el.classList.toggle('active', el.id === 'view-' + v));
   if (v === 'loans' && currentViewPrev !== 'loans') loansFrom = currentViewPrev;
   if (v === 'report' && currentViewPrev !== 'report') reportFrom = currentViewPrev;
-  const tab = (v === 'subs' || v === 'projects' || v === 'transfers') ? 'ledger' : (v === 'loans' || v === 'report') ? '' : v;
+  if (v === 'projects' && currentViewPrev !== 'projects') projectsFrom = currentViewPrev;
+  const tab = (v === 'subs' || v === 'transfers') ? 'ledger' : (v === 'loans' || v === 'report' || v === 'projects') ? '' : v;
   document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.view === tab));
   $('#title').textContent = TITLES[v];
   if (v === 'ledger') renderLedger();
@@ -2801,7 +2803,7 @@ function renderProjects() {
 
 $('#projectsBack').addEventListener('click', () => {
   if (activeProject) { activeProject = null; renderProjects(); window.scrollTo(0, 0); }
-  else showView('ledger');
+  else showView(projectsFrom || 'home');
 });
 $('#addProjectBtn').addEventListener('click', async () => {
   const v = await ask({ title: '新增專案', message: '把旅遊、搬家、活動或毛孩開銷獨立分類統計。', icon: 'tag', ok: '建立', input: { placeholder: '例如：日本旅遊' } });
@@ -4353,7 +4355,7 @@ function goBack() {
     return true;
   }
   if (currentView === 'projects') {
-    if (activeProject) { activeProject = null; renderProjects(); } else showView('ledger');
+    if (activeProject) { activeProject = null; renderProjects(); } else showView(projectsFrom || 'home');
     return true;
   }
   if (currentView === 'transfers') { showView('ledger'); return true; }
