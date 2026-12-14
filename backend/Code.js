@@ -948,8 +948,7 @@ function getReceiptFolder_() {
       if (f && !f.isTrashed()) return f;
     } catch (e) { /* 資料夾被刪或遺失就重建 */ }
   }
-  const it = DriveApp.getFoldersByName('AI語音記事-收據');
-  const folder = it.hasNext() ? it.next() : DriveApp.createFolder('AI語音記事-收據');
+  const folder = DriveApp.createFolder('AI語音記事-收據');
   PROPS.setProperty('RECEIPT_FOLDER_ID', folder.getId());
   return folder;
 }
