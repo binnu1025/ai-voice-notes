@@ -37,7 +37,9 @@ function setup() {
   }
   const sheet = getSheet_();
   getTab_('subs');
+  getTab_('transfers');
   getTab_(TOMB_TAB);
+  const receiptFolder = getReceiptFolder_();
   const cal = CalendarApp.getDefaultCalendar();
   Tasks.Tasklists.list({ maxResults: 1 }); // 觸發 Google Tasks 授權
   UrlFetchApp.getRequest('https://generativelanguage.googleapis.com'); // 觸發外部連線授權
@@ -45,6 +47,7 @@ function setup() {
   Logger.log('✅ 設定完成');
   Logger.log('通關碼（填到 App 設定頁）：' + token);
   Logger.log('記帳試算表：' + sheet.getParent().getUrl());
+  Logger.log('收據資料夾：' + receiptFolder.getUrl());
   Logger.log('寫入的日曆：' + cal.getName());
 }
 
@@ -96,6 +99,9 @@ function route_(action, b) {
     case 'deleteTodo': return deleteTodo_(b.id);
     case 'subReminder': return subReminder_(b.sub || {});
     case 'deleteEvent': return deleteEvent_(b.id);
+    case 'uploadReceipt': return uploadReceipt_(b.data, b.mimeType, b.name);
+    case 'getReceipt': return getReceipt_(b.id);
+    case 'deleteReceipt': return deleteReceipt_(b.id);
     default: throw new Error('未知的動作：' + action);
   }
 }
@@ -357,7 +363,8 @@ function normalizeItem_(it, cats) {
       category: category,
       payment: PAYMENTS.indexOf(it.payment) >= 0 ? it.payment : '現金',
       date: date, note: String(it.note || ''),
-      project: String(it.project || '').replace(/^#+/, '').trim().slice(0, 20)
+      project: String(it.project || '').replace(/^#+/, '').trim().slice(0, 20),
+      receipt: String(it.receipt || '').trim().slice(0, 120)
     };
   }
   if (it.type === 'event') {
@@ -447,16 +454,17 @@ function tpe_(date, hhmm) {
 const COLLECTIONS = {
   expenses: {
     tab: '記帳',
-    headers: ['ID', '日期', '類型', '金額', '分類', '付款方式', '說明', '原始內容', '建立時間', '專案', '更新時間', '同步時間'],
+    headers: ['ID', '日期', '類型', '金額', '分類', '付款方式', '說明', '原始內容', '建立時間', '專案', '收據', '更新時間', '同步時間'],
     textCols: [2],
-    toRow: r => [r.id, r.date, r.kind, r.amount, r.category, r.payment, r.note || '', r.source || '', r.createdAt || fmtNow_(), r.project || '', r.updatedAt || 0],
+    toRow: r => [r.id, r.date, r.kind, r.amount, r.category, r.payment, r.note || '', r.source || '', r.createdAt || fmtNow_(), r.project || '', r.receipt || '', r.updatedAt || 0],
     fromRow: v => ({
       id: String(v[0]), date: v[1] instanceof Date ? Utilities.formatDate(v[1], TZ, 'yyyy-MM-dd') : String(v[1]),
       kind: v[2] === '收入' ? '收入' : '支出', amount: Number(v[3]) || 0, category: String(v[4] || ''), payment: String(v[5] || ''),
       note: String(v[6] || ''), source: String(v[7] || ''),
       createdAt: v[8] instanceof Date ? Utilities.formatDate(v[8], TZ, 'yyyy-MM-dd HH:mm:ss') : String(v[8] || ''),
       project: String(v[9] || '').trim(),
-      updatedAt: Number(v[10]) || 0
+      receipt: String(v[10] || '').trim(),
+      updatedAt: Number(v[11]) || 0
     }),
     clean: r => {
       const it = normalizeItem_(Object.assign({}, r, { type: 'expense' }));
@@ -526,6 +534,45 @@ COLLECTIONS.loans = {
     };
   }
 };
+// 1.32：金流紀錄（銀行／LINEPAY 轉帳紀錄，獨立統計不進日常消費）
+COLLECTIONS.transfers = {
+  tab: '金流紀錄',
+  headers: ['ID', '日期', '類型', '轉出帳戶', '轉入帳戶', '金額', '手續費', '原因', '收據', '建立時間', '更新時間', '同步時間'],
+  textCols: [2],
+  toRow: r => [r.id, r.date, r.kind, r.from || '', r.to || '', r.amount, r.fee || 0, r.reason || '', r.receipt || '', r.createdAt || fmtNow_(), r.updatedAt || 0],
+  fromRow: v => ({
+    id: String(v[0]),
+    date: v[1] instanceof Date ? Utilities.formatDate(v[1], TZ, 'yyyy-MM-dd') : String(v[1] || ''),
+    kind: (v[2] === '轉出' || v[2] === '轉入') ? v[2] : '轉帳',
+    from: String(v[3] || '').trim(),
+    to: String(v[4] || '').trim(),
+    amount: Number(v[5]) || 0,
+    fee: Number(v[6]) || 0,
+    reason: String(v[7] || ''),
+    receipt: String(v[8] || '').trim(),
+    createdAt: v[9] instanceof Date ? Utilities.formatDate(v[9], TZ, 'yyyy-MM-dd HH:mm:ss') : String(v[9] || ''),
+    updatedAt: Number(v[10]) || 0
+  }),
+  clean: r => {
+    const amt = Math.abs(Number(r && r.amount)) || 0;
+    if (!r || !r.id || !(amt > 0)) return null;
+    const today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+    const kind = (r.kind === '轉出' || r.kind === '轉入') ? r.kind : '轉帳';
+    return {
+      id: String(r.id),
+      date: /^\d{4}-\d{2}-\d{2}$/.test(r.date || '') ? r.date : today,
+      kind: kind,
+      from: String(r.from || '').trim().slice(0, 30),
+      to: String(r.to || '').trim().slice(0, 30),
+      amount: amt,
+      fee: Math.max(0, Math.round(Number(r.fee) || 0)),
+      reason: String(r.reason || '').trim().slice(0, 200),
+      receipt: String(r.receipt || '').trim().slice(0, 120),
+      createdAt: String(r.createdAt || fmtNow_()),
+      updatedAt: Number(r.updatedAt) || Date.now()
+    };
+  }
+};
 const TOMB_TAB = '_刪除紀錄';
 
 function fmtNow_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss'); }
@@ -556,6 +603,8 @@ function getTab_(name) {
   if (name === 'loans' && sh.getLastColumn() >= 16 && sh.getRange(1, 16).getValue() === '更新時間') sh.insertColumnsBefore(16, 1);
   // 1.30：記帳分頁在「建立時間」後多了「專案」，舊分頁先插入一欄讓舊資料對齊
   if (name === 'expenses' && sh.getLastColumn() >= 10 && sh.getRange(1, 10).getValue() === '更新時間') sh.insertColumnsBefore(10, 1);
+  // 1.32：記帳分頁在「專案」後多了「收據」，舊分頁先插入一欄讓舊資料對齊
+  if (name === 'expenses' && sh.getLastColumn() >= 11 && sh.getRange(1, 11).getValue() === '更新時間') sh.insertColumnsBefore(11, 1);
   const width = c.headers.length;
   const cur = sh.getRange(1, 1, 1, width).getValues()[0];
   if (cur.join('|') !== c.headers.join('|')) {
@@ -887,4 +936,60 @@ function deleteEvent_(id) {
   if ((ev.getDescription() || '').indexOf(APP_MARK) < 0) throw new Error('只能刪除由語音記事建立的行程，其他行程請到 Google 日曆操作');
   ev.deleteEvent();
   return { id: id };
+}
+
+/* ========== 收據照片（存放在使用者自己的 Google 雲端硬碟） ========== */
+
+function getReceiptFolder_() {
+  const id = PROPS.getProperty('RECEIPT_FOLDER_ID');
+  if (id) {
+    try {
+      const f = DriveApp.getFolderById(id);
+      if (f && !f.isTrashed()) return f;
+    } catch (e) { /* 資料夾被刪或遺失就重建 */ }
+  }
+  const it = DriveApp.getFoldersByName('AI語音記事-收據');
+  const folder = it.hasNext() ? it.next() : DriveApp.createFolder('AI語音記事-收據');
+  PROPS.setProperty('RECEIPT_FOLDER_ID', folder.getId());
+  return folder;
+}
+
+function uploadReceipt_(b64, mimeType, name) {
+  const cleanB64 = String(b64 || '').replace(/^data:[^;]+;base64,/, '').trim();
+  if (!cleanB64) throw new Error('沒有收到照片內容');
+  if (cleanB64.length > 6 * 1024 * 1024) throw new Error('照片檔案太大，請縮小後再試');
+  const mime = /^image\/(jpeg|jpg|png|webp)$/i.test(mimeType || '') ? String(mimeType) : 'image/jpeg';
+  const ext = mime.indexOf('png') >= 0 ? '.png' : mime.indexOf('webp') >= 0 ? '.webp' : '.jpg';
+  const baseName = String(name || '收據_' + Utilities.formatDate(new Date(), TZ, 'yyyyMMdd_HHmmss'))
+    .replace(/[\\/:*?"<>|]/g, '_').trim().slice(0, 60) || '收據';
+  const fileName = /\.(jpg|jpeg|png|webp)$/i.test(baseName) ? baseName : (baseName + ext);
+  const bytes = Utilities.base64Decode(cleanB64);
+  const blob = Utilities.newBlob(bytes, mime, fileName);
+  const file = getReceiptFolder_().createFile(blob);
+  return { id: file.getId(), url: file.getUrl(), name: file.getName() };
+}
+
+function getReceipt_(id) {
+  const fid = String(id || '').trim();
+  if (!fid) throw new Error('缺少收據編號');
+  const file = DriveApp.getFileById(fid);
+  if (!file || file.isTrashed()) throw new Error('找不到這張收據照片（可能已在雲端硬碟移除）');
+  const blob = file.getBlob();
+  return {
+    id: file.getId(),
+    mimeType: blob.getContentType() || 'image/jpeg',
+    data: Utilities.base64Encode(blob.getBytes()),
+    url: file.getUrl(),
+    name: file.getName()
+  };
+}
+
+function deleteReceipt_(id) {
+  const fid = String(id || '').trim();
+  if (!fid) return { id: '' };
+  try {
+    const file = DriveApp.getFileById(fid);
+    if (file) file.setTrashed(true);
+  } catch (e) { /* 已被刪除 */ }
+  return { id: fid };
 }

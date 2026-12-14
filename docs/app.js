@@ -6,11 +6,12 @@
  */
 'use strict';
 
-const APP_VERSION = '1.31';
+const APP_VERSION = '1.32';
 
 /* ================= 常數 ================= */
 const DEFAULT_CATS = { expense: ['餐飲', '交通', '購物', '娛樂', '居家', '醫療', '其他'], income: ['薪水', '獎金', '其他收入'] };
 const PAYMENTS = ['現金', '信用卡', '行動支付'];
+const ACCOUNTS = ['LINE BANK', '富邦銀行', '彰化銀行', '中國信託', 'LINEPAY'];
 const CAT_COLORS = {
   '餐飲': '#b5653d', '交通': '#6f6d4a', '購物': '#c9a26b', '娛樂': '#8a5a44', '居家': '#9a8f7f', '醫療': '#5f7a4f', '安麗': '#2b4c7e', '其他': '#cbbfae',
   '薪水': '#5f7a4f', '獎金': '#7f9a6a', '其他收入': '#a8b892'
@@ -154,7 +155,8 @@ async function api(action, payload) {
   if (isDemo()) return demoApi(action, payload || {});
   const s = settings();
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 15000);
+  const timeoutMs = (action === 'uploadReceipt' || action === 'getReceipt') ? 35000 : 15000;
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   let res;
   try {
     res = await fetch(s.url, {
@@ -256,13 +258,35 @@ function demoApi(action, p) {
     case 'setCategories': return p.categories;
     case 'prefs': return { budget: Number(LS.get('budget', 0)) || 0, defaultPayment: defaultPayment(), projects: LS.get('projects', []) };
     case 'setPrefs': return p.prefs;
+    case 'uploadReceipt': {
+      const id = uid('DRC');
+      const map = LS.get('demo.receipts', {});
+      map[id] = { id, mimeType: p.mimeType || 'image/jpeg', data: p.data, name: p.name || '收據.jpg', url: '' };
+      try { LS.set('demo.receipts', map); } catch (e) { /* 試用空間滿了僅留記憶體 */ }
+      return { id, url: '', name: p.name || '收據.jpg' };
+    }
+    case 'getReceipt': {
+      const rec = (LS.get('demo.receipts', {}))[p.id];
+      if (!rec) throw new Error('試用模式找不到這張收據');
+      return rec;
+    }
+    case 'deleteReceipt': {
+      const map = LS.get('demo.receipts', {});
+      delete map[p.id];
+      try { LS.set('demo.receipts', map); } catch (e) { /* ignore */ }
+      return { id: p.id };
+    }
   }
   throw new Error('試用模式不支援這個功能，請先到設定頁連線');
 }
 
 /* ================= 手機資料庫（IndexedDB） ================= */
-const COLLS = ['expenses', 'subs', 'loans'];
-const emptyDB = () => ({ expenses: [], subs: [], loans: [], outbox: { expenses: { up: {}, del: [] }, subs: { up: {}, del: [] }, loans: { up: {}, del: [] } }, since: -1, tomb: [], lastSync: 0 });
+const COLLS = ['expenses', 'subs', 'loans', 'transfers'];
+const emptyDB = () => ({
+  expenses: [], subs: [], loans: [], transfers: [],
+  outbox: { expenses: { up: {}, del: [] }, subs: { up: {}, del: [] }, loans: { up: {}, del: [] }, transfers: { up: {}, del: [] } },
+  since: -1, tomb: [], lastSync: 0
+});
 const DB = emptyDB();
 const dbKey = () => isDemo() ? 'db_demo' : 'db';
 let idb;
@@ -326,7 +350,7 @@ function addExpense(it, source, id) {
   const rec = {
     id: id || uid('E'), date: it.date || today(), kind: it.kind === '收入' ? '收入' : '支出', amount: Math.abs(Number(it.amount)) || 0,
     category: it.category || firstCat(it.kind), payment: it.payment || defaultPayment(), note: it.note || '', source: source || '',
-    project: project,
+    project: project, receipt: String(it.receipt || '').trim(),
     createdAt: nowStamp(), updatedAt: Date.now()
   };
   if (project) ensureProject(project);
@@ -348,6 +372,36 @@ function updateExpense(id, fields) {
 function deleteExpense(id) {
   DB.expenses = DB.expenses.filter(e => e.id !== id);
   queueDel('expenses', id);
+}
+
+/* ---------- 金流紀錄 ---------- */
+function addTransfer(it) {
+  const rec = {
+    id: uid('T'),
+    date: it.date || today(),
+    kind: (it.kind === '轉出' || it.kind === '轉入') ? it.kind : '轉帳',
+    from: String(it.from || '').trim().slice(0, 30),
+    to: String(it.to || '').trim().slice(0, 30),
+    amount: Math.abs(Number(it.amount)) || 0,
+    fee: Math.max(0, Math.round(Number(it.fee) || 0)),
+    reason: String(it.reason || '').trim().slice(0, 200),
+    receipt: String(it.receipt || '').trim(),
+    createdAt: nowStamp(),
+    updatedAt: Date.now()
+  };
+  DB.transfers.push(rec);
+  queueUp('transfers', rec);
+  return rec;
+}
+function updateTransfer(id, fields) {
+  const rec = DB.transfers.find(x => x.id === id);
+  if (!rec) return;
+  Object.assign(rec, fields, { updatedAt: Date.now() });
+  queueUp('transfers', rec);
+}
+function deleteTransfer(id) {
+  DB.transfers = DB.transfers.filter(x => x.id !== id);
+  queueDel('transfers', id);
 }
 const expensesOfMonth = month => DB.expenses.filter(e => e.date.slice(0, 7) === month)
   .sort((a, b) => b.date.localeCompare(a.date) || String(b.createdAt).localeCompare(String(a.createdAt)));
@@ -566,7 +620,7 @@ const loadErr = e => e instanceof NetworkError ? '離線中，無法讀取'
 
 /* ================= 分頁 ================= */
 let currentView = 'home';
-const TITLES = { home: '語音記事', ledger: '收支總覽', subs: '固定支出／訂閱', projects: '專案記帳', report: '橘貓收支報表', loans: '私密備忘', notes: '記事', settings: '設定' };
+const TITLES = { home: '語音記事', ledger: '收支總覽', subs: '固定支出／訂閱', projects: '專案記帳', transfers: '金流紀錄', report: '橘貓收支報表', loans: '私密備忘', notes: '記事', settings: '設定' };
 let loansFrom = 'settings';
 let reportFrom = 'home';
 const VAULT_HASH = '9b7e92bf421296a587386557ad9af72930be8efc3a418a0da68a4359a2288bc3';
@@ -596,12 +650,13 @@ function showView(v) {
   document.querySelectorAll('.view').forEach(el => el.classList.toggle('active', el.id === 'view-' + v));
   if (v === 'loans' && currentViewPrev !== 'loans') loansFrom = currentViewPrev;
   if (v === 'report' && currentViewPrev !== 'report') reportFrom = currentViewPrev;
-  const tab = (v === 'subs' || v === 'projects') ? 'ledger' : (v === 'loans' || v === 'report') ? '' : v;
+  const tab = (v === 'subs' || v === 'projects' || v === 'transfers') ? 'ledger' : (v === 'loans' || v === 'report') ? '' : v;
   document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.view === tab));
   $('#title').textContent = TITLES[v];
   if (v === 'ledger') renderLedger();
   if (v === 'subs') renderSubs();
   if (v === 'projects') renderProjects();
+  if (v === 'transfers') renderTransfers();
   if (v === 'report') renderReport();
   if (v === 'loans') renderLoans();
   if (v === 'notes') { if (noteSeg === 'cal') loadCalendar(); else loadTodos(); }
@@ -1997,6 +2052,7 @@ function renderLedger() {
 
   renderSubsSummary();
   renderProjectsSummary();
+  renderTransfersSummary();
   $('#ledgerSearchRow').hidden = ledgerTab !== 'list';
   $('#ledgerFilter').innerHTML = ledgerCat && ledgerTab === 'list'
     ? '<button class="filter-chip" id="clearCat">' + catIco(ledgerCat) + '只看「' + esc(ledgerCat) + '」<span>✕</span></button>' : '';
@@ -2033,7 +2089,7 @@ function renderLedgerList(data) {
       '<div class="day-card">' + list.map(e =>
         '<div class="tx" data-edit="' + esc(e.id) + '">' + brandIco(e.note, e.category) +
         '<div class="main"><div class="t">' + esc(e.note || e.category) + '</div>' +
-        '<div class="sub">' + esc(e.category) + ' · ' + esc(e.payment) + (e.project ? ' <span class="proj-badge">#' + esc(e.project) + '</span>' : '') + (e.date > today() && String(e.id).startsWith('S-') ? ' · 預計扣款' : '') + (DB.outbox.expenses.up[e.id] ? ' · 待備份' : '') + '</div></div>' +
+        '<div class="sub">' + esc(e.category) + ' · ' + esc(e.payment) + (e.project ? ' <span class="proj-badge">#' + esc(e.project) + '</span>' : '') + (e.receipt ? ' <span class="rc-badge">🧾 收據</span>' : '') + (e.date > today() && String(e.id).startsWith('S-') ? ' · 預計扣款' : '') + (DB.outbox.expenses.up[e.id] ? ' · 待備份' : '') + '</div></div>' +
         '<span class="' + (e.kind === '收入' ? 'amt-in">+' : 'amt-out">-') + money(e.amount) + '</span></div>').join('') + '</div>';
   }).join('');
 }
@@ -2188,16 +2244,118 @@ $('#budgetRing').addEventListener('click', async () => {
   toast(n ? '每月預算設為 ' + money(n) : '已取消預算');
 });
 
+/* ---------- 收據照片（壓縮 ＋ Google 雲端硬碟上傳 ＋ 快取預覽） ---------- */
+const receiptCache = new Map(); // id -> { dataUrl, url, name }
+function compressReceipt(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('讀取照片失敗'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('無法解讀這張圖片'));
+      img.onload = () => {
+        const MAX = 1280;
+        let w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+        if (w > MAX || h > MAX) {
+          if (w >= h) { h = Math.round(h * MAX / w); w = MAX; }
+          else { w = Math.round(w * MAX / h); h = MAX; }
+        }
+        const cv = document.createElement('canvas');
+        cv.width = w; cv.height = h;
+        const ctx = cv.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        const dataUrl = cv.toDataURL('image/jpeg', 0.78);
+        resolve(dataUrl);
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+async function uploadReceiptPhoto(dataUrl, baseName) {
+  const b64 = String(dataUrl || '').replace(/^data:[^;]+;base64,/, '');
+  const r = await api('uploadReceipt', { data: b64, mimeType: 'image/jpeg', name: baseName });
+  receiptCache.set(r.id, { dataUrl, url: r.url || ('https://drive.google.com/file/d/' + r.id + '/view'), name: r.name || baseName });
+  return r.id;
+}
+function receiptErrMsg(e) {
+  if (e instanceof NetworkError) return '沒有網路，收據照片無法上傳雲端';
+  if (/權限|permission|auth\/|authoriz|DriveApp|drive/i.test(String(e && e.message))) {
+    return '後端尚未授權 Google 雲端硬碟，請到 Apps Script 執行一次 setup 並按「允許」';
+  }
+  return (e && e.message) || '收據上傳失敗';
+}
+function openReceiptModal(dataUrl, url, title) {
+  $('#rcModalTitle').textContent = title || '收據照片';
+  $('#rcModalImg').src = dataUrl;
+  const link = $('#rcModalDrive');
+  if (url) { link.href = url; link.hidden = false; } else link.hidden = true;
+  $('#receiptModal').hidden = false;
+  document.body.classList.add('sheet-open');
+  armBack();
+}
+function closeReceiptModal() {
+  $('#receiptModal').hidden = true;
+  if ($('#sheet').hidden && $('#transferSheet').hidden) document.body.classList.remove('sheet-open');
+}
+$('#rcModalClose').addEventListener('click', closeReceiptModal);
+$('#receiptModal').addEventListener('click', e => { if (e.target.id === 'receiptModal') closeReceiptModal(); });
+
+function renderReceiptPreviewBox(boxEl, delBtn, stateObj, titleLabel) {
+  if (!boxEl || !delBtn) return;
+  if (stateObj.pendingReceipt) {
+    delBtn.hidden = false;
+    boxEl.hidden = false;
+    boxEl.innerHTML = '<img src="' + stateObj.pendingReceipt + '" alt="待上傳收據"><div class="rc-status">已選取照片，按「儲存」自動上傳至 Google 雲端硬碟</div>';
+    boxEl.querySelector('img').onclick = () => openReceiptModal(stateObj.pendingReceipt, '', titleLabel);
+    return;
+  }
+  const id = stateObj.receipt;
+  if (!id) {
+    delBtn.hidden = true;
+    boxEl.hidden = true;
+    boxEl.innerHTML = '';
+    return;
+  }
+  delBtn.hidden = false;
+  boxEl.hidden = false;
+  const cached = receiptCache.get(id);
+  if (cached) {
+    boxEl.innerHTML = '<img src="' + cached.dataUrl + '" alt="收據照片"><div class="rc-status">☁️ 已存雲端硬碟（點圖放大查看）</div>';
+    boxEl.querySelector('img').onclick = () => openReceiptModal(cached.dataUrl, cached.url, titleLabel);
+    return;
+  }
+  boxEl.innerHTML = '<div class="rc-status">☁️ 讀取雲端收據照片中…</div>';
+  api('getReceipt', { id }).then(r => {
+    const dataUrl = 'data:' + (r.mimeType || 'image/jpeg') + ';base64,' + r.data;
+    const url = r.url || (isDemo() ? '' : 'https://drive.google.com/file/d/' + id + '/view');
+    receiptCache.set(id, { dataUrl, url, name: r.name || '' });
+    if (stateObj.receipt === id && !stateObj.pendingReceipt && boxEl.isConnected) {
+      boxEl.innerHTML = '<img src="' + dataUrl + '" alt="收據照片"><div class="rc-status">☁️ 已存雲端硬碟（點圖放大查看）</div>';
+      boxEl.querySelector('img').onclick = () => openReceiptModal(dataUrl, url, titleLabel);
+    }
+  }).catch(e => {
+    if (stateObj.receipt === id && boxEl.isConnected) {
+      const driveUrl = isDemo() ? '' : 'https://drive.google.com/file/d/' + encodeURIComponent(id) + '/view';
+      boxEl.innerHTML = '<div class="rc-status">無法預覽收據：' + esc(receiptErrMsg(e)) + (driveUrl ? ' <a href="' + driveUrl + '" target="_blank" rel="noopener">雲端開啟</a>' : '') + '</div>';
+    }
+  });
+}
+
 /* ---------- 記一筆（底部面板） ---------- */
-let sheet = null; // { id, kind, category, payment, project }
+let sheet = null; // { id, kind, category, payment, project, receipt, pendingReceipt, origReceipt }
 function openSheet(id, presetProject) {
   const rec = id ? DB.expenses.find(e => e.id === id) : null;
-  sheet = rec ? { id, kind: rec.kind, category: rec.category, payment: rec.payment, project: cleanProject(rec.project) }
-    : { id: null, kind: '支出', category: firstCat('支出'), payment: defaultPayment(), project: cleanProject(presetProject) };
+  sheet = rec ? { id, kind: rec.kind, category: rec.category, payment: rec.payment, project: cleanProject(rec.project), receipt: rec.receipt || '', pendingReceipt: '', origReceipt: rec.receipt || '' }
+    : { id: null, kind: '支出', category: firstCat('支出'), payment: defaultPayment(), project: cleanProject(presetProject), receipt: '', pendingReceipt: '', origReceipt: '' };
   $('#sheetAmount').value = rec ? rec.amount : '';
   $('#sheetNote').value = rec ? rec.note : '';
   $('#sheetDate').value = rec ? rec.date : (ledgerPeriod === 'day' ? ymd(ledgerDate) : today());
   $('#sheetDelete').hidden = !rec;
+  $('#sheetCamInput').value = '';
+  $('#sheetGalInput').value = '';
   renderSheet();
   $('#sheet').hidden = false;
   document.body.classList.add('sheet-open');
@@ -2220,6 +2378,7 @@ function renderSheet() {
     '<button type="button" class="' + (!sheet.project ? 'active' : '') + '" data-proj="">無專案</button>' +
     projs.map(p => '<button type="button" class="' + (p === sheet.project ? 'active' : '') + '" data-proj="' + esc(p) + '">#' + esc(p) + '</button>').join('') +
     '<button type="button" class="proj-add-chip" data-proj-new="1">＋ 新專案</button>';
+  renderReceiptPreviewBox($('#sheetRcPreview'), $('#sheetRcDel'), sheet, '記帳收據');
 }
 $('#addManual').addEventListener('click', () => openSheet(null));
 $('#sheetCancel').addEventListener('click', closeSheet);
@@ -2227,6 +2386,23 @@ $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeS
 $('#sheetKind').addEventListener('click', e => { const b = e.target.closest('[data-kind]'); if (b) { sheet.kind = b.dataset.kind; renderSheet(); } });
 $('#sheetCats').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) { sheet.category = b.dataset.c; renderSheet(); } });
 $('#sheetPay').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) { sheet.payment = b.dataset.p; renderSheet(); } });
+$('#sheetCamBtn').addEventListener('click', () => $('#sheetCamInput').click());
+$('#sheetGalBtn').addEventListener('click', () => $('#sheetGalInput').click());
+['#sheetCamInput', '#sheetGalInput'].forEach(sel => $(sel).addEventListener('change', async e => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!file || !sheet) return;
+  try {
+    sheet.pendingReceipt = await compressReceipt(file);
+    renderReceiptPreviewBox($('#sheetRcPreview'), $('#sheetRcDel'), sheet, '記帳收據');
+  } catch (err) { toast(err.message || '無法讀取照片'); }
+}));
+$('#sheetRcDel').addEventListener('click', () => {
+  if (!sheet) return;
+  sheet.pendingReceipt = '';
+  sheet.receipt = '';
+  renderReceiptPreviewBox($('#sheetRcPreview'), $('#sheetRcDel'), sheet, '記帳收據');
+});
 $('#sheetProj').addEventListener('click', async e => {
   const addB = e.target.closest('[data-proj-new]');
   if (addB) {
@@ -2241,10 +2417,29 @@ $('#sheetProj').addEventListener('click', async e => {
   const b = e.target.closest('[data-proj]');
   if (b && sheet) { sheet.project = b.dataset.proj; renderSheet(); }
 });
-$('#sheetSave').addEventListener('click', () => {
+$('#sheetSave').addEventListener('click', async () => {
+  if (!sheet) return;
   const amount = Math.abs(Number($('#sheetAmount').value.replace(/[^\d.]/g, ''))) || 0;
   if (!(amount > 0)) { toast('請輸入金額'); $('#sheetAmount').focus(); return; }
-  const fields = { kind: sheet.kind, amount, category: sheet.category, payment: sheet.payment, date: $('#sheetDate').value || today(), note: $('#sheetNote').value.trim(), project: cleanProject(sheet.project) };
+  const date = $('#sheetDate').value || today();
+  const note = $('#sheetNote').value.trim();
+  const btn = $('#sheetSave');
+  let receiptId = sheet.receipt || '';
+  if (sheet.pendingReceipt) {
+    btn.disabled = true; btn.textContent = '上傳中…';
+    try {
+      const fname = date + '_' + (note || sheet.category) + '_' + Math.round(amount);
+      receiptId = await uploadReceiptPhoto(sheet.pendingReceipt, fname);
+    } catch (e) {
+      btn.disabled = false; btn.textContent = '儲存';
+      toast(receiptErrMsg(e), 4500);
+      return;
+    }
+    btn.disabled = false; btn.textContent = '儲存';
+  }
+  const oldRc = sheet.origReceipt;
+  if (oldRc && oldRc !== receiptId) api('deleteReceipt', { id: oldRc }).catch(() => {});
+  const fields = { kind: sheet.kind, amount, category: sheet.category, payment: sheet.payment, date, note, project: cleanProject(sheet.project), receipt: receiptId };
   if (sheet.id) updateExpense(sheet.id, fields); else addExpense(fields, '手動');
   if (fields.note) learnCategory(fields.note, fields.category);
   const wasEdit = !!sheet.id;
@@ -2254,14 +2449,252 @@ $('#sheetDelete').addEventListener('click', async () => {
   if (!sheet || !sheet.id) return;
   if (!await ask({ title: '刪除這筆記帳', message: '刪除後會一併從雲端備份移除。', ok: '刪除', danger: true })) return;
   if (!sheet) return;
+  if (sheet.origReceipt) api('deleteReceipt', { id: sheet.origReceipt }).catch(() => {});
   deleteExpense(sheet.id);
   closeSheet(); changed(); renderLocal(); toast('已刪除');
 });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  if (sheet) closeSheet();
+  if (!$('#receiptModal').hidden) closeReceiptModal();
+  else if (sheet) closeSheet();
+  else if (!$('#transferSheet').hidden) closeTransferSheet();
   else if (!$('#eventSheet').hidden) closeEventSheet();
   else if (!$('#todoSheet').hidden) closeTodoSheet();
+});
+
+/* ================= 金流紀錄頁 ================= */
+let tfFilterAcc = ''; // '' = 全部帳戶
+let tfQuery = '';
+let tfSheet = null; // { id, kind, receipt, pendingReceipt, origReceipt }
+
+function renderTransfersSummary() {
+  const el = $('#transfersSummary');
+  if (!el) return;
+  const n = DB.transfers.length;
+  if (!n) { el.textContent = 'LINE BANK・富邦・彰銀・中信・LINEPAY'; return; }
+  const total = DB.transfers.reduce((s, x) => s + (x.amount || 0), 0);
+  el.textContent = '共 ' + n + ' 筆金流｜累計 ' + money(total);
+}
+
+function renderTransfers() {
+  const accs = [''].concat(ACCOUNTS);
+  $('#tfAccFilters').innerHTML = accs.map(a =>
+    '<button type="button" data-tf-acc="' + esc(a) + '" class="' + (a === tfFilterAcc ? 'active' : '') + '">' + (a ? esc(a) : '全部帳戶') + '</button>'
+  ).join('');
+
+  let list = DB.transfers.slice().sort((a, b) => b.date.localeCompare(a.date) || String(b.createdAt).localeCompare(String(a.createdAt)));
+  if (tfFilterAcc) list = list.filter(x => x.from === tfFilterAcc || x.to === tfFilterAcc);
+
+  // 統計摘要卡
+  const totalFee = list.reduce((s, x) => s + (x.fee || 0), 0);
+  if (tfFilterAcc) {
+    const sumOut = list.filter(x => x.from === tfFilterAcc).reduce((s, x) => s + x.amount, 0);
+    const sumIn = list.filter(x => x.to === tfFilterAcc).reduce((s, x) => s + x.amount, 0);
+    const net = sumIn - sumOut;
+    $('#tfHero').innerHTML =
+      '<div class="hero cat-house">' +
+        '<div class="hero-label">' + esc(tfFilterAcc) + '・淨流動（轉入 − 轉出）</div>' +
+        '<div class="hero-amount">' + (net > 0 ? '+' : '') + money(net) + '</div>' +
+        '<div class="hero-row">' +
+          '<div><span>累計轉出</span><b>' + money(sumOut) + '</b></div>' +
+          '<div><span>累計轉入</span><b>' + money(sumIn) + '</b></div>' +
+        '</div>' +
+        '<div class="lh-foot"><span>' + (totalFee ? '手續費 ' + money(totalFee) : '共 ' + list.length + ' 筆紀錄') + '</span><span>' + list.length + ' 筆</span></div>' +
+      '</div>';
+  } else {
+    const sumAll = list.reduce((s, x) => s + x.amount, 0);
+    const swapN = list.filter(x => x.kind === '轉帳').length;
+    const outN = list.filter(x => x.kind === '轉出').length;
+    const inN = list.filter(x => x.kind === '轉入').length;
+    $('#tfHero').innerHTML =
+      '<div class="hero cat-house">' +
+        '<div class="hero-label">全部帳戶金流總額</div>' +
+        '<div class="hero-amount">' + money(sumAll) + '</div>' +
+        '<div class="lh-foot"><span>互轉 ' + swapN + '｜轉出 ' + outN + '｜轉入 ' + inN + '</span><span>' + (totalFee ? '手續費 ' + money(totalFee) : list.length + ' 筆') + '</span></div>' +
+      '</div>';
+  }
+
+  if (tfQuery) {
+    list = list.filter(x =>
+      (x.reason || '').toLowerCase().includes(tfQuery) ||
+      (x.from || '').toLowerCase().includes(tfQuery) ||
+      (x.to || '').toLowerCase().includes(tfQuery) ||
+      (x.date || '').includes(tfQuery) ||
+      String(x.amount).includes(tfQuery));
+  }
+
+  if (!list.length) {
+    $('#transfersBody').innerHTML = tfQuery
+      ? emptyHtml('div', '找不到符合「' + esc(tfQuery) + '」的金流紀錄')
+      : emptyHtml('div', '還沒有金流紀錄<br>點右上角「＋ 記一筆金流」記錄每次轉帳');
+    return;
+  }
+
+  const days = {};
+  list.forEach(x => { (days[x.date] = days[x.date] || []).push(x); });
+  $('#transfersBody').innerHTML = Object.keys(days).sort().reverse().map(d => {
+    const items = days[d];
+    const daySum = items.reduce((s, x) => s + x.amount, 0);
+    return '<div class="day-head"><span>' + fullDay(d) + '</span><span>' + items.length + ' 筆・' + money(daySum) + '</span></div>' +
+      '<div class="day-card">' + items.map(x => {
+        const cls = x.kind === '轉入' ? 'in' : x.kind === '轉出' ? 'out' : 'swap';
+        const icoTxt = x.kind === '轉入' ? '入' : x.kind === '轉出' ? '出' : '轉';
+        const amtCls = tfFilterAcc ? (x.to === tfFilterAcc && x.from !== tfFilterAcc ? 'in' : x.from === tfFilterAcc && x.to !== tfFilterAcc ? 'out' : '') : (x.kind === '轉入' ? 'in' : x.kind === '轉出' ? 'out' : '');
+        const amtSign = amtCls === 'in' ? '+' : amtCls === 'out' ? '-' : '';
+        return '<div class="tf-card" data-tf-edit="' + esc(x.id) + '">' +
+          '<span class="tf-ico ' + cls + '">' + icoTxt + '</span>' +
+          '<div class="tf-main">' +
+            '<div class="tf-route">' + esc(x.from || '外部') + '<span class="tf-arrow">→</span>' + esc(x.to || '外部') + '</div>' +
+            (x.reason ? '<div class="tf-reason">' + esc(x.reason) + '</div>' : '') +
+            '<div class="tf-meta"><span>' + esc(x.kind === '轉帳' ? '帳戶互轉' : x.kind === '轉出' ? '轉出給人' : '收到轉入') + '</span>' +
+              (x.receipt ? '<span class="rc-badge">🧾 截圖</span>' : '') +
+              (DB.outbox.transfers.up[x.id] ? '<span>· 待備份</span>' : '') +
+            '</div>' +
+          '</div>' +
+          '<div class="tf-amt ' + amtCls + '">' + amtSign + money(x.amount) + (x.fee ? '<span class="tf-fee">手續費 ' + money(x.fee) + '</span>' : '') + '</div>' +
+        '</div>';
+      }).join('') + '</div>';
+  }).join('');
+}
+
+function renderTransferSheetFields() {
+  if (!tfSheet) return;
+  const k = tfSheet.kind;
+  document.querySelectorAll('#tfKind button').forEach(b => b.classList.toggle('active', b.dataset.tfk === k));
+  $('#tfFromLabel').textContent = k === '轉入' ? '誰轉給我的（來源）' : '轉出帳戶';
+  $('#tfToLabel').textContent = k === '轉出' ? '轉給誰（對象／外部帳戶）' : '轉入帳戶';
+  $('#tfFromChips').hidden = k === '轉入';
+  $('#tfToChips').hidden = k === '轉出';
+  const curFrom = $('#tfFrom').value.trim(), curTo = $('#tfTo').value.trim();
+  $('#tfFromChips').innerHTML = ACCOUNTS.map(a => '<button type="button" data-tf-from="' + esc(a) + '" class="' + (a === curFrom ? 'active' : '') + '">' + esc(a) + '</button>').join('');
+  $('#tfToChips').innerHTML = ACCOUNTS.map(a => '<button type="button" data-tf-to="' + esc(a) + '" class="' + (a === curTo ? 'active' : '') + '">' + esc(a) + '</button>').join('');
+  renderReceiptPreviewBox($('#tfRcPreview'), $('#tfRcDel'), tfSheet, '轉帳截圖／收據');
+}
+
+function openTransferSheet(id) {
+  const rec = id ? DB.transfers.find(x => x.id === id) : null;
+  tfSheet = rec
+    ? { id: rec.id, kind: rec.kind || '轉帳', receipt: rec.receipt || '', pendingReceipt: '', origReceipt: rec.receipt || '' }
+    : { id: null, kind: '轉帳', receipt: '', pendingReceipt: '', origReceipt: '' };
+  $('#tfSheetTitle').textContent = rec ? '編輯金流紀錄' : '新增金流紀錄';
+  $('#tfDate').value = rec ? rec.date : today();
+  $('#tfAmount').value = rec ? rec.amount : '';
+  $('#tfFee').value = rec && rec.fee ? rec.fee : '';
+  $('#tfFrom').value = rec ? (rec.from || '') : (tfFilterAcc || ACCOUNTS[0]);
+  $('#tfTo').value = rec ? (rec.to || '') : (tfFilterAcc && tfFilterAcc !== ACCOUNTS[1] ? ACCOUNTS[1] : (ACCOUNTS[0] === tfFilterAcc ? ACCOUNTS[1] : ACCOUNTS[0]));
+  if (!rec && $('#tfFrom').value === $('#tfTo').value) $('#tfTo').value = ACCOUNTS[1];
+  $('#tfReason').value = rec ? (rec.reason || '') : '';
+  $('#tfDelete').hidden = !rec;
+  $('#tfCamInput').value = '';
+  $('#tfGalInput').value = '';
+  renderTransferSheetFields();
+  $('#transferSheet').hidden = false;
+  document.body.classList.add('sheet-open');
+  if (!rec) setTimeout(() => $('#tfAmount').focus(), 100);
+}
+function closeTransferSheet() {
+  $('#transferSheet').hidden = true;
+  document.body.classList.remove('sheet-open');
+  tfSheet = null;
+}
+
+$('#transfersBack').addEventListener('click', () => showView('ledger'));
+$('#addTransferBtn').addEventListener('click', () => openTransferSheet(null));
+$('#tfAccFilters').addEventListener('click', e => {
+  const b = e.target.closest('[data-tf-acc]');
+  if (!b) return;
+  tfFilterAcc = b.dataset.tfAcc;
+  renderTransfers();
+});
+$('#tfSearch').addEventListener('input', e => {
+  tfQuery = e.target.value.trim().toLowerCase();
+  $('#tfSearchClear').hidden = !tfQuery;
+  renderTransfers();
+});
+$('#tfSearchClear').addEventListener('click', () => {
+  tfQuery = ''; $('#tfSearch').value = ''; $('#tfSearchClear').hidden = true; renderTransfers();
+});
+$('#transfersBody').addEventListener('click', e => {
+  const row = e.target.closest('[data-tf-edit]');
+  if (row) openTransferSheet(row.dataset.tfEdit);
+});
+$('#tfCancel').addEventListener('click', closeTransferSheet);
+$('#transferSheet').addEventListener('click', e => { if (e.target.id === 'transferSheet') closeTransferSheet(); });
+$('#tfKind').addEventListener('click', e => {
+  const b = e.target.closest('[data-tfk]');
+  if (!b || !tfSheet) return;
+  tfSheet.kind = b.dataset.tfk;
+  if (tfSheet.kind === '轉入' && ACCOUNTS.indexOf($('#tfFrom').value.trim()) >= 0) $('#tfFrom').value = '';
+  if (tfSheet.kind === '轉出' && ACCOUNTS.indexOf($('#tfTo').value.trim()) >= 0) $('#tfTo').value = '';
+  renderTransferSheetFields();
+});
+$('#tfFromChips').addEventListener('click', e => {
+  const b = e.target.closest('[data-tf-from]');
+  if (b) { $('#tfFrom').value = b.dataset.tfFrom; renderTransferSheetFields(); }
+});
+$('#tfToChips').addEventListener('click', e => {
+  const b = e.target.closest('[data-tf-to]');
+  if (b) { $('#tfTo').value = b.dataset.tfTo; renderTransferSheetFields(); }
+});
+['#tfFrom', '#tfTo'].forEach(sel => $(sel).addEventListener('input', renderTransferSheetFields));
+$('#tfCamBtn').addEventListener('click', () => $('#tfCamInput').click());
+$('#tfGalBtn').addEventListener('click', () => $('#tfGalInput').click());
+['#tfCamInput', '#tfGalInput'].forEach(sel => $(sel).addEventListener('change', async e => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!file || !tfSheet) return;
+  try {
+    tfSheet.pendingReceipt = await compressReceipt(file);
+    renderReceiptPreviewBox($('#tfRcPreview'), $('#tfRcDel'), tfSheet, '轉帳截圖／收據');
+  } catch (err) { toast(err.message || '無法讀取照片'); }
+}));
+$('#tfRcDel').addEventListener('click', () => {
+  if (!tfSheet) return;
+  tfSheet.pendingReceipt = '';
+  tfSheet.receipt = '';
+  renderReceiptPreviewBox($('#tfRcPreview'), $('#tfRcDel'), tfSheet, '轉帳截圖／收據');
+});
+$('#tfSave').addEventListener('click', async () => {
+  if (!tfSheet) return;
+  const amount = Math.abs(Number($('#tfAmount').value.replace(/[^\d.]/g, ''))) || 0;
+  if (!(amount > 0)) { toast('請輸入轉帳金額'); $('#tfAmount').focus(); return; }
+  const from = $('#tfFrom').value.trim();
+  const to = $('#tfTo').value.trim();
+  if (!from && tfSheet.kind !== '轉入') { toast('請選擇或輸入轉出帳戶'); return; }
+  if (!to && tfSheet.kind !== '轉出') { toast('請選擇或輸入轉入帳戶'); return; }
+  if (tfSheet.kind === '轉帳' && from && to && from === to) { toast('轉出與轉入不能是同一個帳戶'); return; }
+  const date = $('#tfDate').value || today();
+  const fee = Math.max(0, Math.round(Number($('#tfFee').value) || 0));
+  const reason = $('#tfReason').value.trim();
+  const btn = $('#tfSave');
+  let receiptId = tfSheet.receipt || '';
+  if (tfSheet.pendingReceipt) {
+    btn.disabled = true; btn.textContent = '上傳中…';
+    try {
+      const fname = '金流_' + date + '_' + (from || '外') + '轉' + (to || '外') + '_' + Math.round(amount);
+      receiptId = await uploadReceiptPhoto(tfSheet.pendingReceipt, fname);
+    } catch (e) {
+      btn.disabled = false; btn.textContent = '儲存';
+      toast(receiptErrMsg(e), 4500);
+      return;
+    }
+    btn.disabled = false; btn.textContent = '儲存';
+  }
+  const oldRc = tfSheet.origReceipt;
+  if (oldRc && oldRc !== receiptId) api('deleteReceipt', { id: oldRc }).catch(() => {});
+  const fields = { kind: tfSheet.kind, date, from, to, amount, fee, reason, receipt: receiptId };
+  const wasEdit = !!tfSheet.id;
+  if (wasEdit) updateTransfer(tfSheet.id, fields); else addTransfer(fields);
+  closeTransferSheet(); changed(); renderLocal();
+  toast(wasEdit ? '✅ 已更新金流紀錄' : '✅ 已記一筆金流 ' + money(amount));
+});
+$('#tfDelete').addEventListener('click', async () => {
+  if (!tfSheet || !tfSheet.id) return;
+  if (!await ask({ title: '刪除金流紀錄', message: '刪除後會一併從 Google 試算表移除。', ok: '刪除', danger: true })) return;
+  if (!tfSheet) return;
+  if (tfSheet.origReceipt) api('deleteReceipt', { id: tfSheet.origReceipt }).catch(() => {});
+  deleteTransfer(tfSheet.id);
+  closeTransferSheet(); changed(); renderLocal(); toast('已刪除');
 });
 
 /* ================= 專案記帳頁 ================= */
@@ -3832,9 +4265,11 @@ function renderLocal() {
   if (currentView === 'ledger') renderLedger();
   if (currentView === 'subs') renderSubs();
   if (currentView === 'projects') renderProjects();
+  if (currentView === 'transfers') renderTransfers();
   if (currentView === 'report') renderReport();
   if (currentView === 'loans') renderLoans();
   renderProjectsSummary();
+  renderTransfersSummary();
   renderLoansSummary();
   updateBadge();
 }
@@ -3902,7 +4337,9 @@ function goBack() {
   const dlg = [...document.querySelectorAll('.dialog:not(.closing)')].pop();
   if (dlg && dlg._cancel) { dlg._cancel(); return true; }
   if (sr || rec) { cancelMic(); return true; }
+  if (!$('#receiptModal').hidden) { closeReceiptModal(); return true; }
   if (!$('#sheet').hidden) { closeSheet(); return true; }
+  if (!$('#transferSheet').hidden) { closeTransferSheet(); return true; }
   if (!$('#eventSheet').hidden) { closeEventSheet(); return true; }
   if (!$('#todoSheet').hidden) { closeTodoSheet(); return true; }
   if (!$('#repaySheet').hidden) { closeRepaySheet(); return true; }
@@ -3919,6 +4356,7 @@ function goBack() {
     if (activeProject) { activeProject = null; renderProjects(); } else showView('ledger');
     return true;
   }
+  if (currentView === 'transfers') { showView('ledger'); return true; }
   if (currentView !== 'home') { showView('home'); return true; }
   if (drafts.length || unknownParts.length) {
     const n = drafts.length;

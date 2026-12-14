@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#f3efe9">
   <title>語音記事</title>
-  <link rel="manifest" href="manifest.webmanifest?v=41">
-  <link rel="icon" href="icons/cat-app-192.png?v=41">
-  <link rel="apple-touch-icon" href="icons/cat-app-192.png?v=41">
+  <link rel="manifest" href="manifest.webmanifest?v=42">
+  <link rel="icon" href="icons/cat-app-192.png?v=42">
+  <link rel="apple-touch-icon" href="icons/cat-app-192.png?v=42">
   <link rel="preload" as="image" href="icons/cat-listen.jpg?v=35">
-  <link rel="stylesheet" href="style.css?v=41">
+  <link rel="stylesheet" href="style.css?v=42">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -28,6 +28,8 @@
       <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
       <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z"/><circle cx="12" cy="10" r="2.3"/></symbol>
       <symbol id="i-tag" viewBox="0 0 24 24"><path d="M20 13.2 13.2 20a2 2 0 0 1-2.8 0L4 13.6V4h9.6L20 10.4a2 2 0 0 1 0 2.8z"/><circle cx="8.5" cy="8.5" r="1.3"/></symbol>
+      <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h15l-4-4M20 16H5l4 4"/></symbol>
+      <symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6H8l1.4-2h5.2L16 6h1.5A2.5 2.5 0 0 1 20 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5z"/><circle cx="12" cy="13" r="3.2"/></symbol>
       <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M17 3l3 3-3 3"/><path d="M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3"/><path d="M20 13v2a3 3 0 0 1-3 3H4"/></symbol>
       <symbol id="i-c-food" viewBox="0 0 24 24"><path d="M5 12h14a7 7 0 0 1-14 0z"/><path d="M6.5 9.5 7.5 6l2.5 2.2h4L16.5 6l1 3.5"/><circle cx="10" cy="14" r=".7"/><circle cx="14" cy="14" r=".7"/></symbol>
       <symbol id="i-c-coffee" viewBox="0 0 24 24"><path d="M5 9.5h11v4.5a5 5 0 0 1-10 0z"/><path d="M16 10.5h1.5a2.3 2.3 0 0 1 0 4.6H16M6.5 7.5 7.5 4.5 9.5 6.5M14.5 7.5 13.5 4.5 11.5 6.5"/></symbol>
@@ -191,6 +193,12 @@
         <svg class="chev"><use href="#i-right"/></svg>
       </button>
 
+      <button id="transfersCard" class="link-card" data-goto="transfers">
+        <span class="link-ico"><svg><use href="#i-swap"/></svg></span>
+        <span class="main"><span class="t">金流紀錄</span><span class="sub" id="transfersSummary">LINE BANK・富邦・彰銀・中信・LINEPAY</span></span>
+        <svg class="chev"><use href="#i-right"/></svg>
+      </button>
+
       <div class="segmented three" id="ledgerTabs">
         <button data-ltab="list" class="active">明細</button><button data-ltab="cat">分類</button><button data-ltab="trend">走勢</button>
       </div>
@@ -234,6 +242,21 @@
         <button id="addProjectBtn" class="btn small primary" type="button"><svg><use href="#i-plus"/></svg>新增專案</button>
       </div>
       <div id="projectsBody"></div>
+    </section>
+
+    <!-- 金流紀錄 -->
+    <section id="view-transfers" class="view">
+      <div class="proj-topbar">
+        <button id="transfersBack" class="text-btn back" type="button"><svg><use href="#i-left"/></svg>返回</button>
+        <button id="addTransferBtn" class="btn small primary" type="button"><svg><use href="#i-plus"/></svg>記一筆金流</button>
+      </div>
+      <div id="tfAccFilters" class="tf-acc-filters"></div>
+      <div id="tfHero"></div>
+      <div class="search-row">
+        <input id="tfSearch" type="search" placeholder="搜尋轉帳原因、帳戶、對象、金額…">
+        <button id="tfSearchClear" class="search-clear" type="button" aria-label="清除搜尋" hidden>×</button>
+      </div>
+      <div id="transfersBody"></div>
     </section>
 
     <!-- 橘貓收支報表 -->
@@ -492,6 +515,19 @@
         <label class="sf"><svg><use href="#i-cal"/></svg><input id="sheetDate" type="date"></label>
         <div class="sf"><svg><use href="#i-wallet"/></svg><div id="sheetPay" class="pay-chips"></div></div>
         <div class="sf sf-top"><svg><use href="#i-tag"/></svg><div id="sheetProj" class="pay-chips proj-chips"></div></div>
+        <div class="sf sf-top receipt-sf">
+          <svg><use href="#i-cam"/></svg>
+          <div class="receipt-ctrl">
+            <div class="receipt-btns">
+              <button type="button" class="btn small" id="sheetCamBtn">📷 拍收據</button>
+              <button type="button" class="btn small" id="sheetGalBtn">🖼️ 選相簿</button>
+              <button type="button" class="btn small danger" id="sheetRcDel" hidden>移除</button>
+            </div>
+            <div id="sheetRcPreview" class="receipt-preview" hidden></div>
+            <input id="sheetCamInput" type="file" accept="image/*" capture="environment" hidden>
+            <input id="sheetGalInput" type="file" accept="image/*" hidden>
+          </div>
+        </div>
       </div>
       <button class="btn block danger" id="sheetDelete" hidden>刪除這筆</button>
     </div>
@@ -628,6 +664,68 @@
 
   <div id="toast" class="toast" hidden></div>
 
+  <!-- 金流紀錄（新增／編輯） -->
+  <div id="transferSheet" class="sheet" hidden>
+    <div class="sheet-card edit-sheet" role="dialog" aria-label="金流紀錄">
+      <div class="sheet-head">
+        <button class="text-btn" id="tfCancel" type="button">取消</button>
+        <b id="tfSheetTitle">新增金流紀錄</b>
+        <button class="btn small primary" id="tfSave" type="button">儲存</button>
+      </div>
+      <div class="edit-sheet-body">
+        <div class="segmented three" id="tfKind" style="margin-top:8px">
+          <button type="button" data-tfk="轉帳" class="active">帳戶互轉</button>
+          <button type="button" data-tfk="轉出">轉出給人</button>
+          <button type="button" data-tfk="轉入">收到轉入</button>
+        </div>
+        <div class="grid2">
+          <label>轉帳日期<input id="tfDate" type="date"></label>
+          <label>金額<input id="tfAmount" type="number" inputmode="decimal" placeholder="例如 5000"></label>
+        </div>
+        <div id="tfFromBlock">
+          <label id="tfFromLabel">轉出帳戶</label>
+          <div id="tfFromChips" class="pay-chips tf-chips"></div>
+          <input id="tfFrom" maxlength="30" placeholder="可選上方帳戶或輸入來源（如：媽媽、公司）">
+        </div>
+        <div id="tfToBlock">
+          <label id="tfToLabel">轉入帳戶</label>
+          <div id="tfToChips" class="pay-chips tf-chips"></div>
+          <input id="tfTo" maxlength="30" placeholder="可選上方帳戶或輸入對象（如：房東、卡費）">
+        </div>
+        <div class="grid2">
+          <label>轉帳原因<input id="tfReason" maxlength="200" placeholder="例如：繳房租、補 LINEPAY、轉給媽媽"></label>
+          <label>手續費（選填）<input id="tfFee" type="number" inputmode="numeric" placeholder="0"></label>
+        </div>
+        <div class="tf-receipt-row">
+          <div class="form-group-title" style="margin:12px 0 6px">轉帳截圖／收據（存雲端硬碟）</div>
+          <div class="receipt-btns">
+            <button type="button" class="btn small" id="tfCamBtn">📷 拍照</button>
+            <button type="button" class="btn small" id="tfGalBtn">🖼️ 選相簿</button>
+            <button type="button" class="btn small danger" id="tfRcDel" hidden>移除</button>
+          </div>
+          <div id="tfRcPreview" class="receipt-preview" hidden></div>
+          <input id="tfCamInput" type="file" accept="image/*" capture="environment" hidden>
+          <input id="tfGalInput" type="file" accept="image/*" hidden>
+        </div>
+      </div>
+      <button class="btn block danger" id="tfDelete" type="button" hidden>刪除這筆金流</button>
+    </div>
+  </div>
+
+  <!-- 收據照片全螢幕檢視 -->
+  <div id="receiptModal" class="sheet" hidden>
+    <div class="sheet-card rep-preview-card" role="dialog" aria-label="收據照片">
+      <div class="sheet-head">
+        <button class="text-btn" id="rcModalClose" type="button">關閉</button>
+        <b id="rcModalTitle">收據照片</b>
+        <a id="rcModalDrive" class="btn small primary" target="_blank" rel="noopener" hidden>雲端開啟</a>
+      </div>
+      <div class="rep-preview-wrap" style="margin-top:10px;text-align:center">
+        <img id="rcModalImg" alt="收據照片">
+      </div>
+    </div>
+  </div>
+
   <!-- 報表圖片預覽 -->
   <div id="reportPreview" class="sheet" hidden>
     <div class="sheet-card rep-preview-card" role="dialog" aria-label="報表圖片預覽">
@@ -645,7 +743,7 @@
     </div>
   </div>
 
-  <script src="parser.js?v=41"></script>
-  <script src="app.js?v=41"></script>
+  <script src="parser.js?v=42"></script>
+  <script src="app.js?v=42"></script>
 </body>
 </html>
